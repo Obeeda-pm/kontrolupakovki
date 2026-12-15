@@ -98,10 +98,26 @@
   }
 
   /* v81: номер версии в левом меню (раньше там было зашито «v74») */
+  // The v101 module embeds the workspace with the fixed release=62 query.
+  // Newer versions handle notifications directly in the Windows app.
+  var oldStation = location.pathname === '/packing-workspace' &&
+    new URLSearchParams(location.search).get('release') === '62';
   function markVersion() {
     if (!version || !/^\d+$/.test(version)) return;
     var side = document.querySelector('.center-sidebar');
     if (side && side.getAttribute('data-kontur-version') !== version) side.setAttribute('data-kontur-version', version);
+    if (oldStation && !document.getElementById('workplace-upgrade')) {
+      var heading = document.querySelector('.workspace-header .heading-row');
+      if (!heading) return;
+      var link = document.createElement('a');
+      link.id = 'workplace-upgrade';
+      link.href = '/install';
+      link.target = '_blank';
+      link.rel = 'noopener';
+      link.style.cssText = 'background:#ffe5cb;color:#783808;padding:8px 12px;border-radius:8px;font-size:14px;font-weight:600';
+      link.textContent = 'Обновите модуль сборки до версии ' + version;
+      heading.appendChild(link);
+    }
   }
   var num = function (v) { return Number(v || 0).toLocaleString('ru-RU'); };
   var rub = function (v) { return Number(v || 0).toLocaleString('ru-RU', {minimumFractionDigits: 0, maximumFractionDigits: 2}) + ' ₽'; };

@@ -43,12 +43,13 @@ public partial class ScannerModule : Form, IMessageFilter {
         layout.RowStyles.Add(new RowStyle(SizeType.Absolute,75));layout.RowStyles.Add(new RowStyle(SizeType.Absolute,48));layout.RowStyles.Add(new RowStyle(SizeType.Absolute,48));
         layout.RowStyles.Add(new RowStyle(SizeType.Percent,38));layout.RowStyles.Add(new RowStyle(SizeType.Absolute,42));layout.RowStyles.Add(new RowStyle(SizeType.Percent,62));layout.RowStyles.Add(new RowStyle(SizeType.Absolute,50));Controls.Add(layout);
         layout.Controls.Add(new Label { Dock=DockStyle.Fill,Text="Сначала личный QR → проверьте имя и отдел → сканируйте товары.\nСборщики открывают страницу http://127.0.0.1:8790 без имени и пароля. Модуль работает в фоне.\nЛисты, смены, журнал и статистика остаются в основной программе." },0,0);
-        var settings=new FlowLayoutPanel { Dock=DockStyle.Fill };settings.Controls.Add(new Label { Text="Адрес сервера:",AutoSize=true,Padding=new Padding(0,7,0,0) });
-        address.Text=Environment.GetEnvironmentVariable("PACKING_SERVER_URL")??"http://localhost:8787";address.Width=240;settings.Controls.Add(address);
+        var settings=new FlowLayoutPanel { Dock=DockStyle.Fill };settings.Controls.Add(new Label { Text="Имя главного ПК:",AutoSize=true,Padding=new Padding(0,7,0,0) });
+        var configured=Environment.GetEnvironmentVariable("PACKING_SERVER_URL");
+        address.Text=PackingServer.Device(configured??"localhost");address.Width=210;settings.Controls.Add(address);
         settings.Controls.Add(new Label { Text="Ключ ПК:",AutoSize=true,Padding=new Padding(0,7,0,0) });token.Width=300;token.UseSystemPasswordChar=true;settings.Controls.Add(token);
         connect.Text="Подключить";connect.AutoSize=true;connect.Click+=delegate { Connect(); };settings.Controls.Add(connect);layout.Controls.Add(settings,0,1);
         var actions=new FlowLayoutPanel { Dock=DockStyle.Fill };toggle.Text="Начать работу";toggle.AutoSize=true;toggle.Enabled=false;toggle.Click+=delegate { SetCapture(!capturing); };actions.Controls.Add(toggle);
-        var setup=new Button { Text="Подключить ПК через кабинет руководителя",AutoSize=true };setup.Click+=delegate { try { Process.Start(new ProcessStartInfo(ServerAddress()+"/?manager=1&scanners=1") { UseShellExecute=true }); } catch(Exception ex) { MessageBox.Show(ex.Message); } };actions.Controls.Add(setup);layout.Controls.Add(actions,0,2);
+        var setup=new Button { Text="Подключить ПК через кабинет руководителя",AutoSize=true };setup.Click+=delegate { OpenServerPage("/?manager=1&scanners=1"); };actions.Controls.Add(setup);layout.Controls.Add(actions,0,2);
         Grid(devices);devices.Columns.Add("device","Сканер");devices.Columns.Add("employee","Сотрудник");devices.Columns.Add("department","Отдел");devices.Columns.Add("status","Состояние");layout.Controls.Add(devices,0,3);
         layout.Controls.Add(new Label { Dock=DockStyle.Fill,Text="Последние действия (новые сверху). При ошибке связи проверьте журнал перед повторным сканированием.",Padding=new Padding(0,10,0,0) },0,4);
         Grid(history);history.Columns.Add("time","Время");history.Columns.Add("scanner","Сканер");history.Columns.Add("employee","Сотрудник");history.Columns.Add("result","Результат");history.Columns["result"].FillWeight=260;layout.Controls.Add(history,0,5);
@@ -56,7 +57,12 @@ public partial class ScannerModule : Form, IMessageFilter {
         Application.AddMessageFilter(this);Deactivate+=delegate { if(capturing) SetCapture(false); };
         FormClosing+=delegate(object sender,FormClosingEventArgs e) { lock(gate) { if(working) { SetCapture(false); e.Cancel=true; status.Text="Дождитесь завершения отправки сканов перед закрытием окна."; } } };
         FormClosed+=delegate { closing=true; if(browserServer!=null)browserServer.Stop(); if(tray!=null)tray.Dispose(); Application.RemoveMessageFilter(this); };
-        try { if(File.Exists(config)) { var plain=ProtectedData.Unprotect(File.ReadAllBytes(config),null,DataProtectionScope.CurrentUser);var parts=Encoding.UTF8.GetString(plain).Split('\n');if(parts.Length==2&&(Environment.GetEnvironmentVariable("PACKING_SERVER_URL")==null||String.Equals(parts[0],address.Text,StringComparison.OrdinalIgnoreCase))){address.Text=parts[0];token.Text=parts[1];} } } catch { status.Text="Не удалось прочитать сохранённый ключ. Введите адрес и ключ ПК заново."; }
+        try { if(File.Exists(config)) { var plain=ProtectedData.Unprotect(File.ReadAllBytes(config),null,DataProtectionScope.CurrentUser);var parts=Encoding.UTF8.GetString(plain).Split('\n');if(parts.Length==2&&(configured==null||PackingServer.Matches(parts[0],configured))){address.Text=PackingServer.Device(parts[0]);token.Text=parts[1];} } } catch { status.Text="Не удалось прочитать сохранённый ключ. Введите имя главного ПК и ключ заново."; }
+        address.TextChanged+=delegate {
+            if(connected)return;
+            token.Clear();
+            configurationOrigin=null;
+        };
     }
     protected override void OnShown(EventArgs e) {
         base.OnShown(e);StartBrowserStation();
@@ -65,7 +71,14 @@ public partial class ScannerModule : Form, IMessageFilter {
         else status.Text="Введите ключ из раздела «Сканеры и сотрудники» или подключите этот ПК из кабинета руководителя.";
         if(connected&&Environment.GetEnvironmentVariable("KONTUR_CLIENT")=="1")OpenStation();
     }
-    string ServerAddress() { Uri u;if(!Uri.TryCreate(address.Text.Trim(),UriKind.Absolute,out u)||(u.Scheme!="http"&&u.Scheme!="https")||u.UserInfo.Length!=0||u.AbsolutePath!="/"||u.Query.Length!=0||u.Fragment.Length!=0)throw new Exception("Укажите адрес сервера, например http://localhost:8787");return u.GetLeftPart(UriPartial.Authority); }
+    string ServerAddress() { return PackingServer.Origin(address.Text); }
+    void OpenServerPage(string path) {
+        try {
+            string target=connected?baseUrl:ServerAddress();
+            configurationOrigin=target;
+            Process.Start(new ProcessStartInfo(target+path){UseShellExecute=true});
+        } catch(Exception ex) { MessageBox.Show(ex.Message,"Контур"); }
+    }
     void Connect(bool openPage=true) {
         lock(gate) { if(working) { MessageBox.Show("Дождитесь обработки очереди сканов.");return; } }
         SetCapture(false);connected=false;toggle.Enabled=false;
@@ -76,12 +89,13 @@ public partial class ScannerModule : Form, IMessageFilter {
             if(result.ContainsKey("error"))throw new Exception(Value(result,"error"));
             sources.Clear();devices.Rows.Clear();connected=true;toggle.Enabled=true;
             Directory.CreateDirectory(Path.GetDirectoryName(config));File.WriteAllBytes(config,ProtectedData.Protect(Encoding.UTF8.GetBytes(baseUrl+"\n"+stationToken),null,DataProtectionScope.CurrentUser));
+            if(Environment.GetEnvironmentVariable("KONTUR_CLIENT")=="1")Common.SaveText(Path.Combine(Path.GetDirectoryName(config),"packing-server.txt"),baseUrl);
             browserFault=false;status.Text="Готово. Отсканируйте личный QR своим сканером.";Reconcile();UpdateBrowserState();if(openPage){OpenStation();Hide();}
         } catch(Exception ex) { connected=false;toggle.Enabled=false;browserFault=true;status.Text=ex.Message;if(openPage)MessageBox.Show(ex.Message,"Подключение");UpdateBrowserState(); }
     }
     Dictionary<string,object> Send(string path,object payload) {
         var serializer=new JavaScriptSerializer();var bytes=Encoding.UTF8.GetBytes(serializer.Serialize(payload));
-        var req=(HttpWebRequest)WebRequest.Create(baseUrl+path);req.Method="POST";req.ContentType="application/json";req.Headers["Authorization"]="Bearer "+stationToken;
+        var req=(HttpWebRequest)WebRequest.Create(baseUrl+path);req.Proxy=null;req.Method="POST";req.ContentType="application/json";req.Headers["Authorization"]="Bearer "+stationToken;
         req.Timeout=15000;req.ReadWriteTimeout=15000;req.AllowAutoRedirect=false;req.ContentLength=bytes.Length;
         using(var stream=req.GetRequestStream())stream.Write(bytes,0,bytes.Length);
         HttpWebResponse response;

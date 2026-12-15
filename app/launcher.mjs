@@ -89,7 +89,7 @@ if(setup){
 
 const stopBackups = schedule(data);
 console.log(`Откройте на этом ПК: http://localhost:${port}`);
-console.log("Для сборщиков используйте локальный IP этого ПК и тот же порт.");
+console.log("В модуле сборщиц укажите имя или локальный IP главного ПК.");
 console.log("Оставьте это окно открытым во время работы. Ctrl+C завершит сервер.");
 const server = spawn(process.execPath, [wrangler, "dev", "--config", config, "--local", "--persist-to", state, "--ip", host, "--port", String(port), "--inspector-port", "0"], {
   cwd: root,

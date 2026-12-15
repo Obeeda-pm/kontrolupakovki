@@ -21,6 +21,9 @@ public partial class ScannerModule {
     readonly string viewKey=NewViewKey(); readonly string browserTitle=Guid.NewGuid().ToString("N").Substring(0,10);
     volatile string browserJson="{\"status\":\"Запуск модуля…\",\"fault\":false,\"devices\":[],\"history\":[]}";
     volatile string configurationOrigin;
+    DateTime nextUpdateCheck;
+    string updateServer;
+    int availableVersion;
     volatile bool browserFault,browserPageActive; long browserPulseTicks; bool inputWasActive;
     public static string StationDirectory=AppDomain.CurrentDomain.BaseDirectory;
     public const string StationUrl="http://127.0.0.1:8790/";
@@ -48,14 +51,41 @@ public partial class ScannerModule {
         browserServer=new TcpListener(IPAddress.Loopback,8790);browserServer.Start();
         System.Drawing.Icon konturSmall=KonturIcon(SystemInformation.SmallIconSize),konturBig=KonturIcon(new Size(32,32));if(konturBig!=null)this.Icon=konturBig;
         tray=new NotifyIcon {Icon=konturSmall??SystemIcons.Application,Text="Контроль упаковки — сканеры",Visible=true};
-        var menu=new ContextMenuStrip();menu.Items.Add("Обновить рабочее место",null,delegate {Process.Start(new ProcessStartInfo(ServerAddress()+"/install") {UseShellExecute=true});});menu.Items.Add("Открыть экран сборки",null,delegate {OpenStation();});menu.Items.Add("Сканеры и сотрудники",null,delegate {Process.Start(new ProcessStartInfo(ServerAddress()+"/?manager=1&scanners=1") {UseShellExecute=true});});menu.Items.Add("Завершить модуль",null,delegate {Close();});tray.ContextMenuStrip=menu;tray.DoubleClick+=delegate {OpenStation();};
+        tray.BalloonTipClicked+=delegate {if(availableVersion>Release.Number)OpenServerPage("/install");};
+        var menu=new ContextMenuStrip();menu.Items.Add("Обновить рабочее место",null,delegate {OpenServerPage("/install");});menu.Items.Add("Открыть экран сборки",null,delegate {OpenStation();});menu.Items.Add("Сканеры и сотрудники",null,delegate {OpenServerPage("/?manager=1&scanners=1");});menu.Items.Add("Завершить модуль",null,delegate {Close();});tray.ContextMenuStrip=menu;tray.DoubleClick+=delegate {OpenStation();};
         browserTimer=new System.Windows.Forms.Timer {Interval=200};browserTimer.Tick+=delegate {UpdateBrowserState();};browserTimer.Start();
         ThreadPool.QueueUserWorkItem(delegate {
             while(!closing)try {var client=browserServer.AcceptTcpClient();ThreadPool.QueueUserWorkItem(delegate {ServeBrowser(client);});} catch(SocketException){if(closing)return;} catch(ObjectDisposedException){return;}
         });
         UpdateBrowserState();
     }
+    // The local server supplies both the program version and the matching EXE.
+    // No requests to GitHub from workstations and no changes to the scan queue.
+    void CheckForUpdate() {
+        string target=configurationOrigin;
+        if(target!=updateServer) {
+            availableVersion=0;updateServer=target;nextUpdateCheck=DateTime.MinValue;
+            tray.Text="Контроль упаковки — сканеры";
+        }
+        if(String.IsNullOrEmpty(target)||DateTime.UtcNow<nextUpdateCheck)return;
+        nextUpdateCheck=DateTime.UtcNow.AddMinutes(1);
+        ThreadPool.QueueUserWorkItem(delegate {
+            int version;
+            try {version=Common.ServerVersion(target,5000);}
+            catch {return;} // Unreachable during an update. Retry at the next check.
+            UI(delegate {
+                if(target!=configurationOrigin||closing||version<1)return;
+                int previous=availableVersion;
+                availableVersion=version>Release.Number?version:0;
+                tray.Text=availableVersion>0?"Контур — обновите модуль до версии "+version:"Контроль упаковки — сканеры";
+                if(availableVersion>previous)
+                    tray.ShowBalloonTip(10000,"Контур — обновите модуль сканеров",
+                        "Доступна версия "+version+". Завершите сканирование и откройте страницу обновления.",ToolTipIcon.Info);
+            });
+        });
+    }
     void UpdateBrowserState() {
+        if(tray!=null&&!closing)CheckForUpdate();
         bool active=CanReadScanner();
         if(inputWasActive&&!active)foreach(Source s in sources.Values){s.buffer.Clear();Array.Clear(s.keys,0,s.keys.Length);s.last=DateTime.MinValue;}
         inputWasActive=active;
@@ -65,7 +95,7 @@ public partial class ScannerModule {
         foreach(DataGridViewRow row in history.Rows){if(count++>=50)break;recent.Add(new string[]{Convert.ToString(row.Cells[0].Value),Convert.ToString(row.Cells[1].Value),Convert.ToString(row.Cells[2].Value),Convert.ToString(row.Cells[3].Value)});}
         string message=!connected?"ПК ещё не подключён. Руководитель: войдите в аккаунт → Сканеры и сотрудники → Подключить этот ПК.":browserFault?status.Text:"Готово. Считайте личный QR своим сканером. Перед упаковкой проверьте имя. Сканировать можно товары всех отделов.";
         bool busy;lock(gate){busy=working;}
-        browserJson=new JavaScriptSerializer().Serialize(new {status=message,fault=browserFault,connected=connected,devices=list,history=recent,pending=reconciliation,busy=busy});
+        browserJson=new JavaScriptSerializer().Serialize(new {status=message,fault=browserFault,connected=connected,devices=list,history=recent,pending=reconciliation,busy=busy,updateVersion=availableVersion});
     }
     public static bool BrowserRequestAllowed(string host,string origin,string suppliedKey,string expectedKey) {
         return (host=="127.0.0.1:8790"||host=="localhost:8790") &&
@@ -103,9 +133,11 @@ public partial class ScannerModule {
                 if(method=="GET"&&path=="/") {
                     if(origin!=""&&origin!="http://127.0.0.1:8790"&&origin!="http://localhost:8790"){Reply(stream,403,"text/plain","Forbidden","");return;}
                     string source; using(var input=new StreamReader(typeof(ScannerModule).Assembly.GetManifestResourceStream("Station.html"),Encoding.UTF8))source=input.ReadToEnd();
-                    string manager=(baseUrl??Environment.GetEnvironmentVariable("PACKING_SERVER_URL")??"http://localhost:8787")+"/?manager=1";
-                    var html=source.Replace("__KEY__",viewKey).Replace("__TITLE__",browserTitle).Replace("__HOME__",SecurityElement.Escape(new Uri(new Uri(manager),"/").ToString())).Replace("__MANAGER__",SecurityElement.Escape(manager)).Replace("__WORKSPACE__",SecurityElement.Escape((baseUrl??Environment.GetEnvironmentVariable("PACKING_SERVER_URL")??"http://localhost:8787")+"/packing-workspace?release=62&view="+browserTitle));
-                    Reply(stream,200,"text/html; charset=utf-8",html,"Content-Security-Policy: default-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; frame-src "+(baseUrl??Environment.GetEnvironmentVariable("PACKING_SERVER_URL")??"http://localhost:8787")+"; frame-ancestors 'none'; base-uri 'none'; form-action 'none'\r\n");return;
+                    string server=connected?baseUrl:allowedOrigin;
+                    if(string.IsNullOrEmpty(server)){Reply(stream,400,"text/plain; charset=utf-8","Введите имя главного ПК.","");return;}
+                    string manager=server+"/?manager=1";
+                    var html=source.Replace("__KEY__",viewKey).Replace("__TITLE__",browserTitle).Replace("__HOME__",SecurityElement.Escape(new Uri(new Uri(manager),"/").ToString())).Replace("__MANAGER__",SecurityElement.Escape(manager)).Replace("__WORKSPACE__",SecurityElement.Escape(server+"/packing-workspace?release="+Release.Number+"&view="+browserTitle));
+                    Reply(stream,200,"text/html; charset=utf-8",html,"Content-Security-Policy: default-src 'self'; img-src 'self' data:; script-src 'unsafe-inline'; style-src 'unsafe-inline'; frame-src "+server+"; frame-ancestors 'none'; base-uri 'none'; form-action 'none'\r\n");return;
                 }
                 if(!BrowserRequestAllowed(host,origin,Value(headers,"X-View-Key"),viewKey)){Reply(stream,403,"text/plain","Forbidden","");return;}
                 if(method=="GET"&&(path=="/api/state?active=1"||path=="/api/state?active=0")) {
@@ -132,7 +164,7 @@ public partial class ScannerModule {
             var bytes=new byte[length];int got=0;while(got<length){int n=stream.Read(bytes,got,length-got);if(n<=0)return true;got+=n;}var data=new JavaScriptSerializer().Deserialize<Dictionary<string,object>>(Encoding.UTF8.GetString(bytes));
             if(path=="/api/folder-list"){
                 string ticket=Value(data,"ticket");if(!System.Text.RegularExpressions.Regex.IsMatch(ticket,"\\A[a-f0-9]{64}\\z")){FolderReply72(stream,403,new{error="Нет разрешения на чтение папки"},cors);return true;}
-                var target=new Uri(new Uri(allowedOrigin),"/api/folder-import/verify");var req=(HttpWebRequest)WebRequest.Create(target);req.Method="POST";req.ContentType="application/json";req.Timeout=15000;req.AllowAutoRedirect=false;var payload=Encoding.UTF8.GetBytes(new JavaScriptSerializer().Serialize(new{ticket=ticket}));req.ContentLength=payload.Length;using(var output=req.GetRequestStream())output.Write(payload,0,payload.Length);Dictionary<string,object> grant;
+                var target=new Uri(new Uri(allowedOrigin),"/api/folder-import/verify");var req=(HttpWebRequest)WebRequest.Create(target);req.Proxy=null;req.Method="POST";req.ContentType="application/json";req.Timeout=15000;req.AllowAutoRedirect=false;var payload=Encoding.UTF8.GetBytes(new JavaScriptSerializer().Serialize(new{ticket=ticket}));req.ContentLength=payload.Length;using(var output=req.GetRequestStream())output.Write(payload,0,payload.Length);Dictionary<string,object> grant;
                 try{using(var response=req.GetResponse())using(var reader=new StreamReader(response.GetResponseStream()))grant=new JavaScriptSerializer().Deserialize<Dictionary<string,object>>(reader.ReadToEnd());}catch(WebException){FolderReply72(stream,403,new{error="Разрешение не подтверждено. Проверьте вход, полномочия и адрес сервера; повторите загрузку."},cors);return true;}
                 string directory=Value(grant,"path");if(!Path.IsPathRooted(directory))throw new IOException("Укажите полный путь: C:\\... или \\\\сервер\\папка");directory=Path.GetFullPath(directory);if(!Directory.Exists(directory))throw new IOException("Папка не найдена или недоступна на этом ПК.");if((File.GetAttributes(directory)&FileAttributes.ReparsePoint)!=0)throw new IOException("Укажите исходную папку, а не ссылку на неё.");
                 bool recursive=grant.ContainsKey("recursive")&&Convert.ToBoolean(grant["recursive"]);var files=new List<FileInfo>();var dirs=new Queue<string>();dirs.Enqueue(directory);int visited=0;while(dirs.Count>0){if(++visited>2000)throw new IOException("Слишком много подпапок. Укажите более точный путь.");string dir=dirs.Dequeue();foreach(string file in Directory.GetFiles(dir)){if(!System.Text.RegularExpressions.Regex.IsMatch(file,@"\.(xlsx|xls|csv|tsv|pdf)$",System.Text.RegularExpressions.RegexOptions.IgnoreCase)||Path.GetFileName(file).StartsWith("~$"))continue;var info=new FileInfo(file);if((info.Attributes&FileAttributes.ReparsePoint)!=0)continue;files.Add(info);if(files.Count>500)throw new IOException("В папке больше 500 листов. Разделите загрузку.");}if(recursive)foreach(string sub in Directory.GetDirectories(dir))if((File.GetAttributes(sub)&FileAttributes.ReparsePoint)==0)dirs.Enqueue(sub);}

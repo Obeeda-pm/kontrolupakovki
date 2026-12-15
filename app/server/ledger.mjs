@@ -3,6 +3,7 @@
 export const dayInMoscow=()=>new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Moscow',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
 export function sticker(value){
   const raw=String(value??'').trim();
+  if(/^\d+(\s+\d+)+$/.test(raw))return raw.replace(/\s+/g,'');
   if(!/^\*[A-Za-z0-9+/]{8}$/.test(raw))return raw;
   const bytes=atob(raw.slice(1));
   let n=0;
@@ -12,13 +13,14 @@ export function sticker(value){
 
 export async function rollDay(db){
   const day=dayInMoscow();
-  const old=await db.prepare("SELECT id,operator FROM shifts WHERE status='open' AND correction=0 AND work_date<? ORDER BY id DESC LIMIT 1").bind(day).first();
+  const old=await db.prepare("SELECT id FROM shifts WHERE status='open' AND correction=0 AND work_date<? ORDER BY id DESC LIMIT 1").bind(day).first();
   if(!old)return;
   const at=new Date().toISOString();
   await db.batch([
     db.prepare("UPDATE shifts SET status='closed',closed_at=? WHERE id=? AND status='open' AND correction=0").bind(at,old.id),
-    db.prepare(`INSERT INTO shifts(work_date,operator,status,created_at)
-      SELECT ?,?,'open',? WHERE changes()=1 AND NOT EXISTS(SELECT 1 FROM shifts WHERE status='open')`).bind(day,old.operator,at)
+    db.prepare(`INSERT INTO shifts(work_date,operator,employee_ids,status,created_at)
+      SELECT ?,operator,employee_ids,'open',? FROM shifts WHERE id=? AND changes()=1
+      AND NOT EXISTS(SELECT 1 FROM shifts WHERE status='open')`).bind(day,at,old.id)
   ]);
 }
 

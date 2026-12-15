@@ -21,11 +21,11 @@ internal class PanelWindow : Wizard {
             .SelectMany(n=>n.GetIPProperties().UnicastAddresses)
             .Where(a=>a.Address.AddressFamily==AddressFamily.InterNetwork&&!a.Address.ToString().StartsWith("169.254."))
             .Select(a=>"http://"+a.Address+":8787").Distinct().ToList();
-        urls.Add("http://"+Environment.MachineName+":8787");
+        urls.Insert(0,"http://"+Environment.MachineName+":8787");
         var list=new ComboBox{DropDownStyle=ComboBoxStyle.DropDownList,Left=27,Top=186,Width=356};
         Controls.Add(list);foreach(var addr in urls)list.Items.Add(addr);list.SelectedIndex=0;
         ActionButton("Копировать",396,177,160,false,delegate{Clipboard.SetText(list.Text);});
-        Note("Выберите адрес рабочей сети. На главной странице установите модуль сканеров и зарегистрируйте каждый ПК один раз.",232,53);
+        Note("В модуле введите имя устройства «"+Environment.MachineName+"». Для браузера скопируйте адрес выше.",232,53);
         ActionButton("Кабинет руководителя",27,291,257,true,delegate{Common.Open(Home+"/?manager=1");});
         ActionButton("Открыть табло",299,291,257,false,delegate{Common.Open(Home+"/board");});
         ActionButton("Создать копию",27,348,257,false,delegate{Backup("Создать резервную копию");});

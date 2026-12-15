@@ -168,7 +168,7 @@ export async function publicPackingRead(request,env,ctx,packing) {
       const headers=new Headers(response.headers);headers.delete('set-cookie');headers.set('Cache-Control','no-store');
       const state=await response.json();
       for(const row of state.history||[])delete row.operator;
-      if(state.shift){delete state.shift.operator;delete state.shift.bonus_cents;}
+      if(state.shift){delete state.shift.operator;delete state.shift.employeeIds;delete state.shift.bonus_cents;}
       for(const row of state.items||[])delete row.packed_by;
       for(const row of state.scans||[]){
         delete row.actor_name;delete row.actor_user_id;delete row.operation_key;delete row.undone_by;

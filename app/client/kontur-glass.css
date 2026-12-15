@@ -372,3 +372,20 @@ html body .center-app [data-kp-empty=info]:not(#kp-none)::before{background:var(
 html body .center-app [data-kp-empty=search]:not(#kp-none)::before{background:var(--st-work-bg) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Ccircle cx='8.6' cy='8.6' r='4.8' fill='none' stroke='%237d95b0' stroke-width='1.8'/%3E%3Cpath d='M12.3 12.3l4 4' stroke='%237d95b0' stroke-width='1.8' stroke-linecap='round'/%3E%3C/svg%3E") center/22px no-repeat}
 html body .center-app [data-kp-text]:not(#kp-none){font-size:0!important}
 html body .center-app [data-kp-text]:not(#kp-none)::after{content:attr(data-kp-text);font-size:14px;font-weight:600}
+/* Shift membership. Native selects also work on touch screens. */
+.start-fields:has(.shift-team){align-items:start;grid-template-columns:minmax(0,1fr) minmax(145px,auto)}
+.shift-team-dialog,.start-fields:has(.shift-team) .shift-team{min-width:0;overflow-wrap:anywhere}
+.shift-team-dialog,[data-slot=dialog-content]:has(.shift-team){max-height:88dvh;overflow-y:auto}
+html.kg [data-slot=dialog-content]:has(.shift-team),html.kg .shift-team-dialog{background:#19283b}
+html.kg .shift-team-dialog [data-slot=dialog-footer] button[data-variant=outline]{background:#26374c;border-color:#48586d;color:#eef3f8}
+.shift-team label{display:grid;min-width:0;gap:7px;font-size:14px;font-weight:600}
+.shift-team select{font:inherit;font-weight:400;border-radius:9px;color:inherit;width:100%;min-width:0;padding:9px 10px;min-height:42px;border:1px solid #cbd5df;background:white}
+html.kg .shift-team select{color-scheme:dark;background:#223147;color:#eef3f8;border-color:#48586d}
+.shift-team ul{display:grid;gap:5px;margin:9px 0 0;padding:0;max-height:190px;overflow-y:auto}
+.shift-team li{display:flex;align-items:center;justify-content:space-between;gap:6px;padding:4px 5px 4px 10px;background:#84a9c524;border-radius:8px;font-size:14px}
+.shift-team button{cursor:pointer;background:none;color:inherit;border:0;padding:0}
+.shift-team li button{min-width:30px;min-height:30px;font-size:20px;line-height:1;border-radius:6px}
+.shift-team li button:hover{background:#f5843133}
+.shift-team small{display:block;margin-top:8px}
+.shift-team .team-refresh{margin-top:7px;font-size:12px;text-decoration:underline;text-underline-offset:3px}
+@media(max-width:620px){.start-fields:has(.shift-team){grid-template-columns:minmax(0,1fr)}}

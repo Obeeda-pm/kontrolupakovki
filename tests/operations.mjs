@@ -7,6 +7,7 @@ import {randomUUID, pbkdf2Sync, randomBytes} from 'node:crypto';
 import {createContext, SourceTextModule, SyntheticModule, runInContext} from 'node:vm';
 import * as hooks from 'node:async_hooks';
 import assert from 'node:assert/strict';
+import {readPickingSheets} from '../app/client/picking-sheets-102.js';
 
 const root=resolve(import.meta.dirname,'../app');
 const read=file=>readFileSync(resolve(root,file),'utf8');
@@ -120,7 +121,7 @@ const login=async fullName=>({cookie:(await request('auth',{action:'login',fullN
 const boss=await login('Тест Руководитель');
 assert.equal((await api('auth',undefined,boss)).account.role,'manager');
 const pack=(action,body={},status=200)=>api('packing',{action,...body},boss,status);
-const start=async (workDate=day)=>(await pack('start',{workDate,operator:'Тест'})).shiftId;
+const start=async (workDate=day,employeeIds=[userId])=>(await pack('start',{workDate,employeeIds})).shiftId;
 const loadItems=(shiftId,filename,items,status=200)=>pack('import',{shiftId,filename,items},status);
 const item=(shipment,sku='A-1',expected=1)=>({supply:'WB-GI-100',shipment,sku,expected,barcode:'101001',name:'Плакат'});
 const state=()=>api('packing');
@@ -131,13 +132,13 @@ const ok=text=>console.log('OK',text);
 const note=text=>console.log('ФАКТ',text);
 // Из клиентского пакета берём библиотеку чтения таблиц и парсеры v100.
 // Для PDF проверяется распознавание уже извлечённых текстовых блоков с координатами.
-const client=read('client/_next/static/chunks/v100-page-center64-80aca3e0.js');
+const client=read('client/_next/static/chunks/v102-page-center64-80aca3e0.js');
 const part=(start,end)=>{
   const i=client.indexOf(start),j=client.indexOf(end,i);
   assert.ok(i>=0&&j>i,'Не найдена часть сборки '+start);
   return client.slice(i,j);
 };
-const parsers=createContext({ArrayBuffer,Uint8Array,TextDecoder,console});
+const parsers=createContext({ArrayBuffer,Uint8Array,TextDecoder,console,readPickingSheets});
 runInContext('var '+part('o={};o.version=',';o.version;var Mm=')+';'+part('var UD={shift:null',',qD=e=>')+';'+
   part('function rO(e,t)','async function iO(')+part('function CD(e){return e.items','async function TD('),parsers);
 const example='\ufeffПоставка;Стикер;Артикул продавца;Артикул WB\nWB-GI-100;00010002;0004;987601\n';
@@ -157,6 +158,23 @@ assert.equal(pdf[0].barcode,'');
 blocks[1].str='Количество товаров: 2';
 assert.throws(()=>parsers.wD([{items:blocks}],'Лист.pdf'),/Проверьте файл/);
 ok('CSV и TSV с нулями, текстовые блоки листа WB, контроль числа товаров в PDF.');
+const wbRows=[
+  ['Дата: 15.12.2026'],['Лист подбора WB-GI-100'],[],['Количество товаров: 1'],
+  ['Фото','Бренд','Наименование','Размер','Цвет','Артикул продавца','Стикер','Баркод'],
+  ['','','','','','А_123','0012345 0067','2000000000001','','','','','А_123']
+];
+const workbook=rows=>{
+  const wb=parsers.jm.book_new();
+  parsers.jm.book_append_sheet(wb,parsers.jm.aoa_to_sheet(rows),'Лист подбора');
+  return wb;
+};
+const parseWB=rows=>readPickingSheets(workbook(rows),parsers.jm,'Пример.xlsx');
+const row=parseWB(wbRows)[0];
+assert.deepEqual(row,{supply:'WB-GI-100',shipment:'00123450067',sku:'А_123',barcode:'2000000000001',department:'Пример',name:'',expected:1});
+assert.throws(()=>parseWB(wbRows.slice(2)),/Поставка/);
+assert.throws(()=>parseWB([...wbRows,wbRows.at(-1)]),/прочитано 2/);
+assert.throws(()=>parseWB([...wbRows,['','','','','','А_124']]),/строке 7/);
+ok('Лист подбора XLSX с поставкой в шапке, баркодом и составным стикером. Неполные файлы отклонены.');
 const serverVersion=(await api('program-version')).version;
 assert.ok(Number.isInteger(serverVersion)&&serverVersion>=101);
 for(const endpoint of ['/install','/?work=1','/']){
@@ -187,7 +205,29 @@ const {ticket}=await api('folder-import/grant',{path:'C:/Mock'},manager);
 assert.equal((await api('folder-import/verify',{ticket})).path,'C:/Mock');
 await api('folder-import/verify',{ticket},{},403);
 ok('Сообщение и ответ руководителя. Одноразовое разрешение импорта без чтения файлов.');
-const first=await start();
+const secondName='Тест Вторая '+'Я'.repeat(65);
+const otherId=(await api('auth',{action:'create_user',role:'employee',fullName:secondName,department:'Акрил'},boss)).users.find(u=>u.fullName===secondName).id;
+const teamPath='packing?section=shift_employees';
+await api(teamPath,undefined,{},403);
+await api(teamPath,undefined,manager,403);
+assert.deepEqual((await api(teamPath,undefined,boss)).employees.map(u=>u.id).sort(),[userId,otherId].sort());
+for(const employeeIds of [[],[userId,userId],[userId,1],[userId,99999],['1']])
+  await pack('start',{workDate:day,employeeIds},400);
+db.prepare('UPDATE users SET active=0 WHERE id=?').run(otherId);
+await pack('start',{workDate:day,employeeIds:[userId,otherId]},400);
+assert.equal((await api(teamPath,undefined,boss)).employees.length,1);
+db.prepare('UPDATE users SET active=1 WHERE id=?').run(otherId);
+const first=await start(day,[otherId,userId]);
+const current=async()=>(await api('packing',undefined,boss)).shift;
+assert.equal((await current()).operator,secondName+', Тест Сборщик');
+assert.deepEqual((await current()).employeeIds,[otherId,userId]);
+for(const key of ['employeeIds','employee_ids','operator'])assert.equal((await state()).shift[key],undefined);
+await api('packing',{action:'set_team',shiftId:first,employeeIds:[userId]},manager,403);
+await pack('set_team',{shiftId:first,employeeIds:[userId]});
+assert.equal((await current()).operator,'Тест Сборщик');
+await pack('set_team',{shiftId:first,employeeIds:[userId,otherId]});
+assert.deepEqual((await current()).employeeIds,[userId,otherId]);
+ok('Состав смены, изменение, полные имена, права, дубли, деактивация и анонимный экран.');
 await loadItems(first,'Заказы.xlsx',[item('10000001'),item('10000002'),item('10000003')]);
 await loadItems(first,'Заказы.xlsx',[item('10000004')],400);
 await loadItems(first,'Дубль.xlsx',[item('10000001')],400);
@@ -224,6 +264,7 @@ assert.equal((await state()).scans[0].actor_name,undefined);
 assert.equal((await stats()).employees[0].bonus_cents,250);
 ok('Персональные данные и ставка закрыты для анонимного просмотра.');
 await pack('close',{shiftId:first});
+await pack('set_team',{shiftId:first,employeeIds:[userId]},409);
 assert.equal((await state()).debtCount,2);
 await api('bonus-rate',{rate:5},boss);assert.equal((await stats()).employees[0].bonus_cents,250);
 ok('Закрытая смена сохраняет ставку.');
@@ -272,6 +313,7 @@ await pack('close',{shiftId:third});
 const yesterday=new Date(Date.parse(day+'T00:00:00Z')-86400000).toISOString().slice(0,10);
 const past=await start(yesterday);
 const today=(await state()).shift;
+assert.deepEqual((await current()).employeeIds,[userId]);
 assert.ok(today.id!==past && today.work_date===day && today.status==='open');
 await pack('close',{shiftId:today.id});
 await pack('reopen',{shiftId:past});
@@ -305,8 +347,24 @@ assert.equal(parallelState.items.find(x=>x.shipment==='90000002').packed,1);ok('
 await interleave('SELECT shipment FROM items WHERE shift_id = ?',()=>loadItems(parallel,'А.xlsx',[item('90000003')],409),()=>loadItems(parallel,'Б.xlsx',[item('90000003')]));
 assert.equal((await state()).items.filter(x=>x.shipment==='90000003').length,1);ok('Параллельный импорт отклоняет повтор целиком.');
 await pack('close',{shiftId:parallel});
-await interleave("SELECT id FROM shifts WHERE status = 'open' LIMIT 1",()=>pack("start",{workDate:day,operator:"Тест"},409),()=>start());
+await interleave("SELECT id FROM shifts WHERE status = 'open' LIMIT 1",()=>pack("start",{workDate:day,employeeIds:[userId]},409),()=>start());
 assert.equal(db.prepare("SELECT COUNT(*) AS n FROM shifts WHERE status='open'").get().n,1);ok('Вторая смена не открывается.');
+// Optional read-only check of a real folder. Nothing from it is written to disk.
+if(process.env.KONTUR_TEST_SHEETS){
+  const folder=process.env.KONTUR_TEST_SHEETS,files=readdirSync(folder).filter(n=>/\.xlsx$/i.test(n)&&!n.startsWith('~$'));
+  const shiftId=(await current()).id;
+  for(const filename of files){
+    const data=readFileSync(resolve(folder,filename));
+    const items=parsers.rO(data.buffer.slice(data.byteOffset,data.byteOffset+data.byteLength),filename);
+    await loadItems(shiftId,filename,items);
+  }
+  const {items,imports}=await state();
+  assert.equal(imports.length,files.length);
+  assert.equal(new Set(items.map(i=>i.shipment)).size,items.length);
+  assert.ok(items.length>0&&items.every(i=>i.shipment&&!/\s/.test(i.shipment)&&i.sku&&i.supply));
+  assert.equal((await scan(shiftId,items[0].shipment)).status,'packed');
+  ok(files.length+' XLSX, '+items.length+' уникальных стикеров, '+new Set(items.map(i=>i.supply)).size+' поставок. Проверено сканирование.');
+}
 assert.equal(db.prepare('PRAGMA foreign_key_check').all().length,0);
 db.close();
 
