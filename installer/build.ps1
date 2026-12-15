@@ -1,4 +1,5 @@
 ﻿# Windows x64, Windows PowerShell 5.1 or PowerShell 7
+param([switch]$SignUpdate)
 $ErrorActionPreference='Stop'
 $root=Split-Path -Parent $PSScriptRoot
 Set-Location -LiteralPath $root
@@ -6,8 +7,11 @@ $runtime=Join-Path $root 'runtime\Kontur-Runtime-x64.zip'
 if(!(Test-Path -LiteralPath $runtime)){throw 'Place Kontur-Runtime-x64.zip from release v101 in runtime\ before building.'}
 $runtimeHash=(Get-FileHash $runtime -Algorithm SHA256).Hash
 if($runtimeHash -ne (Get-Content installer\runtime.sha256 -Raw).Trim()){throw 'Runtime checksum mismatch'}
-$version=[int]([regex]::Match((Get-Content app\server\index.js -Raw),'const KONTUR_VERSION=(\d+);').Groups[1].Value)
-if($version -lt 101){throw 'Version not found'}
+$server=Get-Content app\server\index.js -Raw
+$version=[int]([regex]::Match($server,'const KONTUR_VERSION=(\d+);').Groups[1].Value)
+$series=[regex]::Match($server,"const KONTUR_RELEASE='(\d+\.\d+\.\d+)';").Groups[1].Value
+if($version -lt 101 -or $version -gt 65534 -or !$series){throw 'Invalid release version'}
+$label=$series+':'+$version
 $dist=Join-Path $root 'dist'
 $out=Join-Path $root ('out\build-'+[guid]::NewGuid().ToString('N').Substring(0,8))
 $stage=Join-Path $out 'app'
@@ -17,7 +21,17 @@ foreach($dir in @($out,$files,$dist)){[void][IO.Directory]::CreateDirectory($dir
 $csc=Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
 $release=Join-Path $out 'Release.cs'
 function Write-Release([string]$Digest){
-    $content='[assembly:System.Reflection.AssemblyVersion("1.0.'+$version+'.0")] [assembly:System.Reflection.AssemblyProduct("Kontur")] internal static class Release {public const int Number='+$version+'; public const string RuntimeHash="'+$runtimeHash+'"; public const string AppHash="'+$Digest+'";}'
+    $content=@"
+[assembly:System.Reflection.AssemblyVersion("$series.$version")]
+[assembly:System.Reflection.AssemblyInformationalVersion("$label")]
+[assembly:System.Reflection.AssemblyProduct("Kontur")]
+internal static class Release {
+    public const int Number=$version;
+    public const string Label="$label";
+    public const string RuntimeHash="$runtimeHash";
+    public const string AppHash="$Digest";
+}
+"@
     [IO.File]::WriteAllText($release,$content)
 }
 function Build-Kontur([string]$Path,[string]$Class,[string[]]$Files){
@@ -42,7 +56,7 @@ $service=Join-Path $stage 'server\service\KonturService.exe'
 [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($service))
 & $csc /nologo /target:exe /optimize+ /codepage:65001 /reference:System.ServiceProcess.dll "/out:$service" app\server\service\KonturService.cs
 if($LASTEXITCODE -ne 0){throw 'Compilation failed: Windows service'}
-Build-Kontur (Join-Path $stage 'Kontur.exe') PanelWindow @('installer\Panel.cs')
+Build-Kontur (Join-Path $stage 'Kontur.exe') PanelWindow @('installer\Panel.cs','installer\OnlineUpdate.cs','/resource:installer\update-public.xml,update-public.xml','/platform:x64')
 [IO.File]::WriteAllText((Join-Path $stage 'version.txt'),$version.ToString())
 $manual='Инструкция.txt'
 [IO.File]::WriteAllText((Join-Path $stage $manual),[IO.File]::ReadAllText((Join-Path $root 'README.md')),[Text.Encoding]::UTF8)
@@ -69,6 +83,26 @@ try {
 $update=Join-Path $dist 'Kontur-Update.exe'
 Build-Kontur $update Setup @('installer\Setup.cs','installer\Engine.cs','/define:UPDATE_ONLY',"/resource:$manifest,runtime.sha256","/resource:$payload,application.zip",'/platform:x64')
 Copy-Item -LiteralPath $workplace -Destination $dist -Force
-$hashes=foreach($p in @($exe,$update,$workplace)){(Get-FileHash $p -Algorithm SHA256).Hash+'  '+[IO.Path]::GetFileName($p)}
+$artifacts=@($exe,$update,$workplace)
+$feed=Join-Path $dist 'Kontur-Update.json'
+if(Test-Path -LiteralPath $feed){Remove-Item -LiteralPath $feed}
+if($SignUpdate){
+    # The release key stays in the Windows profile. Never create a new key on a build.
+    $params=[Security.Cryptography.CspParameters]::new(24)
+    $params.KeyContainerName='KonturPacking.UpdateSigning.1'
+    $params.Flags=[Security.Cryptography.CspProviderFlags]::UseExistingKey
+    $rsa=[Security.Cryptography.RSACryptoServiceProvider]::new($params)
+    try {
+        if($rsa.ToXmlString($false) -cne (Get-Content installer\update-public.xml -Raw).Trim()){throw 'Incorrect update signing key'}
+        $hash=(Get-FileHash $update -Algorithm SHA256).Hash
+        $bytes=(Get-Item $update).Length
+        $message=[Text.Encoding]::ASCII.GetBytes("Kontur-Update.exe|$series|$version|$bytes|$hash")
+        $signature=[Convert]::ToBase64String($rsa.SignData($message,'SHA256'))
+        $info=@{release=$series;version=$version;bytes=$bytes;sha256=$hash;signature=$signature}
+        [IO.File]::WriteAllText($feed,($info|ConvertTo-Json -Compress))
+        $artifacts+=$feed
+    } finally {$rsa.Dispose()}
+}
+$hashes=foreach($p in $artifacts){(Get-FileHash $p -Algorithm SHA256).Hash+'  '+[IO.Path]::GetFileName($p)}
 $hashes|Set-Content (Join-Path $dist SHA256.txt) -Encoding ascii
 $hashes

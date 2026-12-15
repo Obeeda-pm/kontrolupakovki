@@ -37,7 +37,7 @@ internal class Workplace : Wizard {
     static string Saved(){return File.Exists(settings)?File.ReadAllText(settings).Trim():"";}
     readonly TextBox address;readonly Label status;readonly Button install;
     static string FromName(string name){
-        var m=Regex.Match(name,@"^Kontur-Workplace-\d+--(https?)--([a-z0-9.-]+)--(\d{1,5})(?: \(\d+\))?\.exe$",RegexOptions.IgnoreCase);
+        var m=Regex.Match(name,@"^Kontur-Workplace-\d+--(https?)--([a-z0-9_.-]+)--(\d{1,5})(?: \(\d+\))?\.exe$",RegexOptions.IgnoreCase);
         return m.Success ? m.Groups[1].Value+"://"+m.Groups[2].Value+":"+m.Groups[3].Value:"";
     }
     public Workplace():base("Установка рабочего места","СБОРКА",368){
@@ -62,8 +62,8 @@ internal class Workplace : Wizard {
             if(Active())throw new Exception("Завершите модуль сканеров через значок в трее и повторите установку.");
             install.Enabled=address.Enabled=ControlBox=false;
             status.Text="Проверяем связь с главным компьютером…";
-            int version=await Task.Run(()=>Common.ServerVersion(target));
-            if(version!=Release.Number)throw new Exception("На сервере версия "+version+". Скачайте соответствующий модуль с его страницы /install.");
+            var version=await Task.Run(()=>Common.ServerInfo(target));
+            if(version.Number!=Release.Number)throw new Exception("На сервере версия "+version.Label+". Скачайте соответствующий модуль с его страницы /install.");
             Directory.CreateDirectory(Path.GetDirectoryName(program));
             if(!String.Equals(program,Common.ThisExe,StringComparison.OrdinalIgnoreCase)){
                 var temp=program+"."+Guid.NewGuid().ToString("N")+".tmp";
@@ -84,14 +84,14 @@ internal class Workplace : Wizard {
         try {
             if(args.Length==1&&args[0]=="/start"&&Saved()!=""){
                 var url=PackingServer.Origin(Saved());
-                int version;
-                try{version=Common.ServerVersion(url);}
+                Common.VersionInfo version;
+                try{version=Common.ServerInfo(url);}
                 catch {throw new Exception("Сервер "+url+" недоступен. Проверьте сеть. Для смены адреса откройте «Изменить сервер сборки» в меню «Пуск».");}
-                if(version>Release.Number){
-                    MessageBox.Show("Обновите модуль сборки до версии "+version+". Завершите сканирование, закройте модуль через значок в трее и скачайте обновление с открывшейся страницы.","Контур");
+                if(version.Number>Release.Number){
+                    MessageBox.Show("Обновите модуль сборки до версии "+version.Label+". Завершите сканирование, закройте модуль через значок в трее и скачайте обновление с открывшейся страницы.","Контур");
                     Common.Open(url+"/install");return 0;
                 }
-                if(version!=Release.Number)throw new Exception("Версии рабочего места и сервера различаются. Скачайте модуль с "+url+"/install.");
+                if(version.Number!=Release.Number)throw new Exception("Версии рабочего места и сервера различаются. Скачайте модуль с "+url+"/install.");
                 if(Active()){Common.Open(ScannerModule.StationUrl);return 0;}
                 Environment.SetEnvironmentVariable("PACKING_SERVER_URL",url);
                 Environment.SetEnvironmentVariable("KONTUR_CLIENT","1");

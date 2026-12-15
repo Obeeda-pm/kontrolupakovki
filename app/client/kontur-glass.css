@@ -389,3 +389,6 @@ html.kg .shift-team select{color-scheme:dark;background:#223147;color:#eef3f8;bo
 .shift-team small{display:block;margin-top:8px}
 .shift-team .team-refresh{margin-top:7px;font-size:12px;text-decoration:underline;text-underline-offset:3px}
 @media(max-width:620px){.start-fields:has(.shift-team){grid-template-columns:minmax(0,1fr)}}
+
+html.kg body .import-dialog [data-slot="dialog-footer"] button[data-variant="outline"]{background:#30445b!important;color:#f5f8ff!important;border-color:#58708c!important}
+html.kg body .import-dialog [data-slot="dialog-footer"] button[data-variant="outline"]:hover{background:#405b79!important}

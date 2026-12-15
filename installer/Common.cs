@@ -20,13 +20,22 @@ internal static class Common {
         using(var sha=SHA256.Create())using(var f=File.OpenRead(file))
             return BitConverter.ToString(sha.ComputeHash(f)).Replace("-","");
     }
-    public static int ServerVersion(string url,int timeout=5000) {
+    public class VersionInfo {
+        public int Number;
+        public string Label;
+    }
+    public static int ServerVersion(string url,int timeout=5000){return ServerInfo(url,timeout).Number;}
+    public static VersionInfo ServerInfo(string url,int timeout=5000) {
         var request=(HttpWebRequest)WebRequest.Create(url+"/api/program-version");
         request.Timeout=timeout;request.ReadWriteTimeout=timeout;request.AllowAutoRedirect=false;request.Proxy=null;
         using(var response=(HttpWebResponse)request.GetResponse())using(var reader=new StreamReader(response.GetResponseStream())){
             if(response.StatusCode!=HttpStatusCode.OK)throw new Exception("Сервер не ответил.");
             var info=new JavaScriptSerializer().Deserialize<Dictionary<string,object>>(reader.ReadToEnd());
-            return Convert.ToInt32(info["version"]);
+            int number=Convert.ToInt32(info["version"]);
+            string label=info.ContainsKey("displayVersion")?Convert.ToString(info["displayVersion"]):"";
+            if(!System.Text.RegularExpressions.Regex.IsMatch(label,@"\A[0-9]{1,5}\.[0-9]{1,5}\.[0-9]{1,5}:"+number+@"\z"))
+                label=number.ToString();
+            return new VersionInfo{Number=number,Label=label};
         }
     }
     public static void Shortcut(string folder,string name,string path,string args=""){
@@ -48,13 +57,13 @@ internal class Wizard : Form {
     protected Color navy=Color.FromArgb(22,45,73);
     protected Color orange=Color.FromArgb(255,154,73);
     public Wizard(string title,string category,int height){
-        Text=title+"  ·  Контур "+Release.Number;
+        Text=title+"  ·  Контур "+Release.Label;
         AutoScaleDimensions=new SizeF(96,96);AutoScaleMode=AutoScaleMode.Dpi;
         ClientSize=new Size(584,height);Font=new Font("Segoe UI",10);BackColor=Color.FromArgb(245,248,251);ForeColor=navy;
         FormBorderStyle=FormBorderStyle.FixedDialog;MaximizeBox=false;StartPosition=FormStartPosition.CenterScreen;
         Icon=Icon.ExtractAssociatedIcon(Common.ThisExe);
         var head=new Panel{Bounds=new Rectangle(0,0,584,98),BackColor=navy};
-        head.Controls.Add(new Label{Text="КОНТУР     /     "+category+"     ·     "+Release.Number,ForeColor=orange,Font=new Font("Segoe UI",9,FontStyle.Bold),Bounds=new Rectangle(27,17,530,23)});
+        head.Controls.Add(new Label{Text="КОНТУР     /     "+category+"     ·     "+Release.Label,ForeColor=orange,Font=new Font("Segoe UI",9,FontStyle.Bold),Bounds=new Rectangle(27,17,530,23)});
         head.Controls.Add(new Label{Text=title,ForeColor=Color.White,Font=new Font("Segoe UI",18,FontStyle.Bold),Bounds=new Rectangle(24,41,550,48)});
         Controls.Add(head);
     }

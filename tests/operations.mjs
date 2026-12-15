@@ -8,6 +8,7 @@ import {createContext, SourceTextModule, SyntheticModule, runInContext} from 'no
 import * as hooks from 'node:async_hooks';
 import assert from 'node:assert/strict';
 import {readPickingSheets} from '../app/client/picking-sheets-102.js';
+import {selectedSheets} from '../app/client/folder-import-11111.js';
 
 const root=resolve(import.meta.dirname,'../app');
 const read=file=>readFileSync(resolve(root,file),'utf8');
@@ -132,7 +133,7 @@ const ok=text=>console.log('OK',text);
 const note=text=>console.log('ФАКТ',text);
 // Из клиентского пакета берём библиотеку чтения таблиц и парсеры v100.
 // Для PDF проверяется распознавание уже извлечённых текстовых блоков с координатами.
-const client=read('client/_next/static/chunks/v102-page-center64-80aca3e0.js');
+const client=read('client/_next/static/chunks/v11111-page-center64-80aca3e0.js');
 const part=(start,end)=>{
   const i=client.indexOf(start),j=client.indexOf(end,i);
   assert.ok(i>=0&&j>i,'Не найдена часть сборки '+start);
@@ -175,12 +176,20 @@ assert.throws(()=>parseWB(wbRows.slice(2)),/Поставка/);
 assert.throws(()=>parseWB([...wbRows,wbRows.at(-1)]),/прочитано 2/);
 assert.throws(()=>parseWB([...wbRows,['','','','','','А_124']]),/строке 7/);
 ok('Лист подбора XLSX с поставкой в шапке, баркодом и составным стикером. Неполные файлы отклонены.');
-const serverVersion=(await api('program-version')).version;
+const selection=['WB/2.XLSX','WB/1.csv','WB/sub/3.pdf','WB/~$2.xlsx','WB/invoice.docx','WB/test.pdf.exe','loose.tsv']
+  .map(webkitRelativePath=>({name:webkitRelativePath.split('/').pop(),webkitRelativePath:webkitRelativePath.includes('/')?webkitRelativePath:''}));
+assert.deepEqual(selectedSheets(selection,false).map(f=>f.name).sort(),['1.csv','2.XLSX','loose.tsv']);
+assert.deepEqual(selectedSheets(selection,true).map(f=>f.name).sort(),['1.csv','2.XLSX','3.pdf','loose.tsv']);
+ok('Выбор папки без модуля, фильтр форматов, подпапок и временных файлов Excel.');
+const {version:serverVersion,displayVersion}=await api('program-version');
 assert.ok(Number.isInteger(serverVersion)&&serverVersion>=101);
+assert.match(displayVersion,/^\d+\.\d+\.\d+:\d+$/);
+assert.ok(displayVersion.endsWith(':'+serverVersion));
 for(const endpoint of ['/install','/?work=1','/']){
   const res=await app.fetch(new Request('http://work.test'+endpoint),env,{});
   assert.equal(res.status,200);
   const html=await res.text();
+  assert.ok(html.includes(displayVersion),endpoint);
   if(endpoint==='/')assert.ok(html.includes('href="/install"'));
   else {
     assert.ok(html.includes('/downloads/Kontur-Workplace-'+serverVersion+'.exe'));

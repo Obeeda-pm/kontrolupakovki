@@ -24,6 +24,7 @@ public partial class ScannerModule {
     DateTime nextUpdateCheck;
     string updateServer;
     int availableVersion;
+    string availableLabel;
     volatile bool browserFault,browserPageActive; long browserPulseTicks; bool inputWasActive;
     public static string StationDirectory=AppDomain.CurrentDomain.BaseDirectory;
     public const string StationUrl="http://127.0.0.1:8790/";
@@ -70,17 +71,19 @@ public partial class ScannerModule {
         if(String.IsNullOrEmpty(target)||DateTime.UtcNow<nextUpdateCheck)return;
         nextUpdateCheck=DateTime.UtcNow.AddMinutes(1);
         ThreadPool.QueueUserWorkItem(delegate {
-            int version;
-            try {version=Common.ServerVersion(target,5000);}
+            Common.VersionInfo current;
+            try {current=Common.ServerInfo(target,5000);}
             catch {return;} // Unreachable during an update. Retry at the next check.
             UI(delegate {
+                int version=current.Number;
                 if(target!=configurationOrigin||closing||version<1)return;
+                availableLabel=current.Label;
                 int previous=availableVersion;
                 availableVersion=version>Release.Number?version:0;
-                tray.Text=availableVersion>0?"Контур — обновите модуль до версии "+version:"Контроль упаковки — сканеры";
+                tray.Text=availableVersion>0?"Контур — обновите модуль до версии "+current.Label:"Контроль упаковки — сканеры";
                 if(availableVersion>previous)
                     tray.ShowBalloonTip(10000,"Контур — обновите модуль сканеров",
-                        "Доступна версия "+version+". Завершите сканирование и откройте страницу обновления.",ToolTipIcon.Info);
+                        "Доступна версия "+current.Label+". Завершите сканирование и откройте страницу обновления.",ToolTipIcon.Info);
             });
         });
     }
@@ -95,7 +98,7 @@ public partial class ScannerModule {
         foreach(DataGridViewRow row in history.Rows){if(count++>=50)break;recent.Add(new string[]{Convert.ToString(row.Cells[0].Value),Convert.ToString(row.Cells[1].Value),Convert.ToString(row.Cells[2].Value),Convert.ToString(row.Cells[3].Value)});}
         string message=!connected?"ПК ещё не подключён. Руководитель: войдите в аккаунт → Сканеры и сотрудники → Подключить этот ПК.":browserFault?status.Text:"Готово. Считайте личный QR своим сканером. Перед упаковкой проверьте имя. Сканировать можно товары всех отделов.";
         bool busy;lock(gate){busy=working;}
-        browserJson=new JavaScriptSerializer().Serialize(new {status=message,fault=browserFault,connected=connected,devices=list,history=recent,pending=reconciliation,busy=busy,updateVersion=availableVersion});
+        browserJson=new JavaScriptSerializer().Serialize(new {status=message,fault=browserFault,connected=connected,devices=list,history=recent,pending=reconciliation,busy=busy,updateVersion=availableVersion,updateLabel=availableLabel});
     }
     public static bool BrowserRequestAllowed(string host,string origin,string suppliedKey,string expectedKey) {
         return (host=="127.0.0.1:8790"||host=="localhost:8790") &&

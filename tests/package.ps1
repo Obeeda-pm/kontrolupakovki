@@ -4,7 +4,7 @@ $ErrorActionPreference='Stop'
 $root=Split-Path -Parent $PSScriptRoot
 $work=Join-Path $root ('out\Kontur-Check-'+[guid]::NewGuid().ToString('N').Substring(0,8))
 $setup=Join-Path $root 'dist\Kontur-Server-Setup.exe'
-$version=([Diagnostics.FileVersionInfo]::GetVersionInfo($setup)).FileBuildPart
+$version=([Diagnostics.FileVersionInfo]::GetVersionInfo($setup)).FilePrivatePart
 if($version -lt 101){throw 'Version not set on EXE'}
 $p=Start-Process -FilePath $setup -ArgumentList @('/verify',('"'+$work+'"')) -PassThru -WindowStyle Hidden -Wait
 if($p.ExitCode -ne 0){throw "Unpack failed $($p.ExitCode)"}
@@ -20,6 +20,7 @@ $normalize=$server.GetMethod('Origin')
 foreach($inputName in 'SKLAD',' sklad ','sklad:8787','http://SKLAD:8787/'){
    if($normalize.Invoke($null,@($inputName)) -cne 'http://sklad:8787'){throw "Incorrect server for $inputName"}
 }
+if($normalize.Invoke($null,@('USERPC_74')) -cne 'http://userpc_74:8787'){throw 'Device with underscore failed'}
 if($normalize.Invoke($null,@('192.168.1.15')) -ne 'http://192.168.1.15:8787'){throw 'IP failed'}
 foreach($inputName in '','invalid host','user@host','server:8080','http://server/path','server#other'){
    $rejected=$false
@@ -38,7 +39,11 @@ foreach($file in 'node.exe','server-only.flag','server\service\KonturService.exe
 $bad=Get-ChildItem -LiteralPath $work -Recurse -File -Force | Where-Object {$_.FullName.Substring($work.Length) -match '\\(\.git|backups|\.wrangler|pending|state)\\|\.(dat|sqlite.*|config|bak|log|key|pem)$'}
 if($bad){throw 'Local files found in the release'}
 $update=Join-Path $root 'dist\Kontur-Update.exe'
-if(([Diagnostics.FileVersionInfo]::GetVersionInfo($update)).FileBuildPart -ne $version){throw 'Updater version mismatch'}
+if(([Diagnostics.FileVersionInfo]::GetVersionInfo($update)).FilePrivatePart -ne $version){throw 'Updater version mismatch'}
+if(Test-Path (Join-Path $root 'dist\Kontur-Update.json')){
+   & powershell.exe -NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -File (Join-Path $PSScriptRoot 'update.ps1') -Panel (Join-Path $work 'Kontur.exe')
+   if($LASTEXITCODE -ne 0){throw 'Signature checks failed'}
+}
 $upgraded=$work+'-upgrade'
 if(!$PreviousFolder){$PreviousFolder=$work}
 function Test-KonturUpgrade([string]$Source,[string]$Target,[int]$ExpectedCode){

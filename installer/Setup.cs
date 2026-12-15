@@ -11,15 +11,18 @@ internal class Setup : Wizard {
     readonly Label status;
     readonly Button go,cancel;
     readonly bool existing;
-    bool busy;
+    bool busy,automatic=false,completed;
 #if UPDATE_ONLY
     public Setup():base("Обновление сервера","АВТОНОМНОЕ ОБНОВЛЕНИЕ",415){
         string old=Engine.Installed();
         if(old==null||!Directory.Exists(Engine.State))throw new Exception("Не найден установленный сервер с базой. Для первой установки используйте Kontur-Server-Setup.exe.");
         int installed=int.Parse(File.ReadAllText(Path.Combine(old,"version.txt")));
-        if(installed>=Release.Number)throw new Exception("На сервере версия "+installed+". Это обновление не требуется.");
+        var oldPanel=Path.Combine(old,"Kontur.exe");
+        var previous=File.Exists(oldPanel)?FileVersionInfo.GetVersionInfo(oldPanel).ProductVersion:"";
+        if(String.IsNullOrEmpty(previous)||!previous.EndsWith(":"+installed))previous=installed.ToString();
+        if(installed>=Release.Number)throw new Exception("На сервере версия "+previous+". Это обновление не требуется.");
         existing=true;
-        Note("Версия "+installed+"   →   "+Release.Number,118,30,true);
+        Note("Версия "+previous+"   →   "+Release.Label,118,30,true);
         Note("Закройте модули сканеров после завершения работы. Обновление проверит компоненты, остановит службу и создаст резервную копию. Смены, сотрудники и ключи ПК сохранятся.",160,84);
         status=Note("Интернет не требуется. Порт сервера остаётся 8787.",255,76);
         cancel=ActionButton("Отмена",27,344,135,false,delegate{Close();});
@@ -87,7 +90,7 @@ internal class Setup : Wizard {
                 }
             }else if(!existing)from="--legacy";
 #endif
-            if(existing&&MessageBox.Show("Все рабочие места закончили сканирование? Сервер остановится для обновления.","Обновить Контур",MessageBoxButtons.YesNo,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return;
+            if(existing&&!automatic&&MessageBox.Show("Все рабочие места закончили сканирование? Сервер остановится для обновления.","Обновить Контур",MessageBoxButtons.YesNo,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return;
             busy=true;go.Enabled=cancel.Enabled=false;
 #if !UPDATE_ONLY
             mode.Enabled=lan.Enabled=name.Enabled=pass.Enabled=confirm.Enabled=false;
@@ -98,7 +101,7 @@ internal class Setup : Wizard {
             pass.Clear();confirm.Clear();
 #endif
             if(warnings!="")MessageBox.Show(warnings,"Сервер запущен с замечаниями",MessageBoxButtons.OK,MessageBoxIcon.Warning);
-            busy=false;
+            busy=false;completed=true;
             Common.Open(Path.Combine(Engine.Installed(),"Kontur.exe"));
             Close();
         }catch(Exception e){
@@ -130,7 +133,14 @@ internal class Setup : Wizard {
             bool first;
             using(var gate=new Mutex(true,@"Global\KonturPacking-Setup",out first)){
                 if(!first)throw new Exception("Установка «Контур» уже запущена.");
-                Application.EnableVisualStyles();Application.SetCompatibleTextRenderingDefault(false);Application.Run(new Setup());
+                Application.EnableVisualStyles();Application.SetCompatibleTextRenderingDefault(false);
+                var wizard=new Setup();
+#if UPDATE_ONLY
+                wizard.automatic=args.Length==1&&args[0]=="/auto";
+                if(wizard.automatic)wizard.Shown+=wizard.Begin;
+#endif
+                Application.Run(wizard);
+                if(wizard.automatic&&!wizard.completed)return 1;
             }
             return 0;
         }catch(Exception e){

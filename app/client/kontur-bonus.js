@@ -103,7 +103,7 @@
   var oldStation = location.pathname === '/packing-workspace' &&
     new URLSearchParams(location.search).get('release') === '62';
   function markVersion() {
-    if (!version || !/^\d+$/.test(version)) return;
+    if (!version || !/^(?:\d+\.\d+\.\d+:)?\d+$/.test(version)) return;
     var side = document.querySelector('.center-sidebar');
     if (side && side.getAttribute('data-kontur-version') !== version) side.setAttribute('data-kontur-version', version);
     if (oldStation && !document.getElementById('workplace-upgrade')) {
@@ -412,9 +412,9 @@
     lastSig = sig;
   }
   function fixVersion() {
-    if (!version || !/^\d+$/.test(version)) return;
+    if (!version || !/^(?:\d+\.\d+\.\d+:)?\d+$/.test(version)) return;
     var w = document.createTreeWalker(document.body || document.documentElement, NodeFilter.SHOW_TEXT), n;
-    while ((n = w.nextNode())) if (/Инструкция · версия \d+/.test(n.nodeValue) && n.nodeValue.indexOf('версия ' + version) === -1) n.nodeValue = n.nodeValue.replace(/версия \d+/, 'версия ' + version);
+    while ((n = w.nextNode())) if (/Инструкция · версия (?:\d+\.\d+\.\d+:)?\d+/.test(n.nodeValue) && n.nodeValue.indexOf('версия ' + version) === -1) n.nodeValue = n.nodeValue.replace(/версия (?:\d+\.\d+\.\d+:)?\d+/, 'версия ' + version);
   }
 
   /* v82: склонения, полоски прогресса в плитках отделов, готовые поставки — в конец списка */

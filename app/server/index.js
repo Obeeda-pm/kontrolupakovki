@@ -6,16 +6,18 @@ import {chatFetch} from './kontur-chat.mjs';
 import {boardFetch,boardHtml} from './kontur-board.mjs';
 // Номер версии на сайте: увеличивать при каждом изменении программы.
 import {workplaceHtml} from './workplace.mjs';
-const KONTUR_VERSION=103;
+const KONTUR_VERSION=11111;
+const KONTUR_RELEASE='0.1.1';
+const KONTUR_LABEL=KONTUR_RELEASE+':'+KONTUR_VERSION;
 import { welcomeHtml } from './welcome.mjs';
 import packing from './packing-original.js';
 import { scannerFetch,publicPackingRead } from './employee-scanners.mjs';
-const themeHtml=response=>{const headers=new Headers(response.headers);headers.set('Cache-Control','no-store, max-age=0');response=new Response(response.body,{status:response.status,headers});return new HTMLRewriter().on('head',{element(el){el.append('<script>try{if(localStorage.getItem("kontur-theme")!=="light")document.documentElement.classList.add("kg")}catch(e){document.documentElement.classList.add("kg")}</script><link rel="stylesheet" href="/center-ui74.css?v='+KONTUR_VERSION+'"><link rel="stylesheet" href="/kontur-glass.css?v='+KONTUR_VERSION+'"><script src="/kontur-bonus.js?v='+KONTUR_VERSION+'"></script>',{html:true});}}).transform(response);};
+const themeHtml=response=>{const headers=new Headers(response.headers);headers.set('Cache-Control','no-store, max-age=0');response=new Response(response.body,{status:response.status,headers});return new HTMLRewriter().on('head',{element(el){el.append('<script>try{if(localStorage.getItem("kontur-theme")!=="light")document.documentElement.classList.add("kg")}catch(e){document.documentElement.classList.add("kg")}</script><link rel="stylesheet" href="/center-ui74.css?v='+KONTUR_VERSION+'"><link rel="stylesheet" href="/kontur-glass.css?v='+KONTUR_VERSION+'"><script src="/kontur-bonus.js?v='+KONTUR_LABEL+'"></script>',{html:true});}}).transform(response);};
 export default {
   async fetch(request, env, ctx) {
     const url=new URL(request.url),path=url.pathname;
     if(request.method==='GET' && (path==='/install'||(path==='/'&&url.searchParams.has('work')))){
-      return new Response(workplaceHtml(KONTUR_VERSION),{headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store','Content-Security-Policy':"frame-ancestors 'none'; base-uri 'none'",'X-Content-Type-Options':'nosniff'}});
+      return new Response(workplaceHtml(KONTUR_VERSION,KONTUR_LABEL),{headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store','Content-Security-Policy':"frame-ancestors 'none'; base-uri 'none'",'X-Content-Type-Options':'nosniff'}});
     }
     if(path.startsWith('/api/folder-import/'))return folderImport(request,env,ctx,packing);
     if(path==='/api/bonus-rate'||path==='/api/kontur-people'){
@@ -27,7 +29,7 @@ export default {
     if(path==='/api/kontur-board')return boardFetch(request,env);
     if(path==='/board' && request.method==='GET')return new Response(boardHtml,{headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}});
     if(path==='/api/backup')return Response.json({error:'Выгрузка данных для переноса отключена.'},{status:410,headers:{'Cache-Control':'no-store'}});
-    if(path==='/api/program-version')return Response.json({version:KONTUR_VERSION},{headers:{'Cache-Control':'no-store'}});
+    if(path==='/api/program-version')return Response.json({version:KONTUR_VERSION,displayVersion:KONTUR_LABEL},{headers:{'Cache-Control':'no-store'}});
     if(path==='/api/packing-revision'&&request.method==='GET'){
       const {revision}=await env.DB.prepare('SELECT revision FROM packing_revision WHERE id=1').first();
       return Response.json({revision:dayInMoscow()+'-'+revision},{headers:{'Cache-Control':'no-store'}});
@@ -39,7 +41,7 @@ export default {
       headers.set('Content-Security-Policy',"frame-ancestors 'self' http://127.0.0.1:8790 http://localhost:8790");
       return themeHtml(new Response(response.body,{status:response.status,headers}));
     }
-    if(path==='/' && request.method==='GET' && !url.searchParams.has('manager') && !url.searchParams.has('station') && !url.searchParams.has('work'))return new Response(welcomeHtml.replace('</span></a></section><section class="card secondary">','</span></a><a href="/install" style="color:inherit;text-align:center;display:block;margin-top:12px;text-underline-offset:4px">Установить модуль сканеров</a></section><section class="card secondary">').replace('версия 74','версия '+KONTUR_VERSION).replace('<a href="/?manager=1">Личный аккаунт</a>','<a href="/?manager=1">Личный аккаунт</a><a href="/board">Табло</a>').replace('</head>','<script>try{if(localStorage.getItem("kontur-theme")!=="light")document.documentElement.classList.add("kg")}catch(e){document.documentElement.classList.add("kg")}</script><link rel="stylesheet" href="/kontur-welcome.css?v='+KONTUR_VERSION+'"></head>'),{headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store','Content-Security-Policy':"frame-ancestors 'none'",'X-Content-Type-Options':'nosniff'}});
+    if(path==='/' && request.method==='GET' && !url.searchParams.has('manager') && !url.searchParams.has('station') && !url.searchParams.has('work'))return new Response(welcomeHtml.replace('</span></a></section><section class="card secondary">','</span></a><a href="/install" style="color:inherit;text-align:center;display:block;margin-top:12px;text-underline-offset:4px">Установить модуль сканеров</a></section><section class="card secondary">').replace('версия 74','версия '+KONTUR_LABEL).replace('<a href="/?manager=1">Личный аккаунт</a>','<a href="/?manager=1">Личный аккаунт</a><a href="/board">Табло</a>').replace('</head>','<script>try{if(localStorage.getItem("kontur-theme")!=="light")document.documentElement.classList.add("kg")}catch(e){document.documentElement.classList.add("kg")}</script><link rel="stylesheet" href="/kontur-welcome.css?v='+KONTUR_VERSION+'"></head>'),{headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store','Content-Security-Policy':"frame-ancestors 'none'",'X-Content-Type-Options':'nosniff'}});
     if(path==='/scanner-setup' || path.startsWith('/api/scanners/'))return scannerFetch(request,env,ctx,packing);
     if(path==='/api/auth' && request.method==='GET' && url.searchParams.get('station')==='1')return Response.json({account:{id:0,fullName:'Рабочее место',role:'station',department:''}},{headers:{'Cache-Control':'no-store'}});
     if(path==='/api/packing' && request.method==='GET') {

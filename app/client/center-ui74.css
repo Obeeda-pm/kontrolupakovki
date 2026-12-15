@@ -165,3 +165,14 @@ body .center-app .workspace-views[data-kp-rel]{position:relative}
 body .center-app .shift-strip[data-kp-up]{position:absolute;z-index:3;margin:0!important;padding:0!important;background:transparent!important;border:0!important;box-shadow:none!important;gap:10px;align-items:center;width:auto!important}
 body .center-app .shift-strip[data-kp-up] .shift-actions{gap:10px;flex:none!important;width:auto!important;justify-content:flex-start!important}
 body .center-app .shift-strip[data-kp-up] .history-select{height:34px!important;border:1px solid #e3e8ee!important;background:#fff!important;border-radius:9px!important;font-weight:700}
+
+.folder72 .folder-actions{display:flex;flex-wrap:wrap;gap:12px}
+.folder72 input[hidden]{display:none!important}
+.folder72 .folder-path{border-top:1px solid #8296b54d;padding-top:12px;font-size:13px}
+.folder72 .folder-path summary{font-weight:600;cursor:pointer}
+.folder72 .folder-path label{display:grid;gap:6px;margin:12px 0}
+html body .folder72 .folder-alt{color:inherit;background:#7895bc30;border:1px solid #7f9dbe66}
+html body .folder72 .folder-alt:hover{background:#7895bc50}
+html body .folder72 button:not(:disabled){cursor:pointer}
+body .center-app .center-sidebar[data-kontur-version]:after{content:"КОНТУР · " attr(data-kontur-version);letter-spacing:0.03em}
+body .center-app.nav-collapsed69 .center-sidebar[data-kontur-version]:after{content:attr(data-kontur-version);font-size:9px;letter-spacing:0;overflow-wrap:anywhere}

@@ -1,5 +1,5 @@
 // The only executable offered on the LAN is the per-user workstation module.
-export function workplaceHtml(version) {
+export function workplaceHtml(version,label=version) {
   return `<!doctype html><html lang="ru"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Подключение рабочего места · Контур</title>
@@ -17,7 +17,7 @@ footer{padding:20px 2px;color:#b4c6de}code{overflow-wrap:anywhere;font-size:12px
 [hidden]{display:none!important}
 </style></head>
 <body><main><header><strong>▥ &nbsp;КОНТУР</strong><a href="/">← На главную</a></header>
-<section><small>РАБОЧЕЕ МЕСТО &nbsp; / &nbsp; WINDOWS &nbsp; · &nbsp; ВЕРСИЯ ${version}</small>
+<section><small>РАБОЧЕЕ МЕСТО &nbsp; / &nbsp; WINDOWS &nbsp; · &nbsp; ВЕРСИЯ ${label}</small>
 <h1 id="title">Подключение сканеров</h1>
 <p id="status" role="status" class="muted">Проверяем, запущен ли модуль на этом компьютере…</p>
 <div>Сервер упаковки</div><div class="address" id="addr"></div>
@@ -35,7 +35,7 @@ footer{padding:20px 2px;color:#b4c6de}code{overflow-wrap:anywhere;font-size:12px
 </main><script>
 const id=s=>document.getElementById(s),local='http://127.0.0.1:8790/',version=${version};
 id('addr').textContent=location.origin;
-if(/^[a-z0-9.-]+$/i.test(location.hostname)){
+if(/^[a-z0-9_.-]+$/i.test(location.hostname)){
   id('get').download='Kontur-Workplace-'+version+'--'+location.protocol.slice(0,-1)+'--'+location.hostname+'--'+(location.port||(location.protocol==='https:'?'443':'80'))+'.exe';
 }
 fetch('/downloads/workplace.json',{cache:'no-store'}).then(r=>r.json()).then(v=>{

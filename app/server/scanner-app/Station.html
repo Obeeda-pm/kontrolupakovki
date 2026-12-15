@@ -16,7 +16,7 @@ addEventListener('message',e=>{if(e.source!==frame.contentWindow||e.origin!==wor
 addEventListener('pageshow',e=>{if(e.persisted)frame.src=workspaceUrl+'&restored='+Date.now();});
 async function poll(){try{const active=document.hasFocus()&&!document.hidden;const r=await fetch('/api/state?active='+(active?'1':'0'),{headers:{'X-View-Key':key},cache:'no-store'});if(!r.ok)throw Error();const v=await r.json();lastState={status:v.status||'Готово к сканированию',connected:!!v.connected,fault:!!v.fault,devices:Array.isArray(v.devices)?v.devices:[],history:Array.isArray(v.history)?v.history:[]};publish();$('banner').textContent=lastState.status;$('notice').hidden=!!v.connected&&!v.fault;$('focus').hidden=active;$('resume').hidden=!v.fault||v.busy;
 $('update').hidden=!(v.updateVersion>0);
-if(v.updateVersion>0&&$('release').textContent!==String(v.updateVersion))$('release').textContent=v.updateVersion;
+if(v.updateVersion>0)$('release').textContent=v.updateLabel||v.updateVersion;
 $('recovery').hidden=!v.pending?.length||v.busy||!v.connected;
 $('unsettled').textContent=(v.pending||[]).join('\n');
 }catch(e){const message='Нет связи с модулем сканеров. Запустите программу упаковки и обновите страницу.';$('banner').textContent=message;$('notice').hidden=false;lastState={status:message,connected:false,fault:true,devices:[],history:[]};publish();}if(!stopped)setTimeout(poll,200);}
