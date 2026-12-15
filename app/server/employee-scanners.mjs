@@ -128,11 +128,12 @@ export async function scannerFetch(request,env,ctx,packing) {
       if(!/^PK1:[A-F0-9]{32}$/i.test(code))return finish({error:'Личный QR повреждён. Предыдущая привязка снята.'});
       const user=await db.prepare("SELECT u.* FROM scanner_cards c JOIN users u ON u.id=c.user_id WHERE c.token_hash=? AND u.active=1 AND u.role='employee'").bind(await hash(code.slice(4).toUpperCase())).first();
       if(!user)return finish({error:'QR недействителен или сотрудник отключён. Сканер не назначен.'});
-      await db.prepare('INSERT INTO scanner_bindings (station_id,device_key,run_id,work_date,user_id,bound_at) VALUES (?,?,?,?,?,?) ON CONFLICT(station_id,device_key) DO UPDATE SET run_id=excluded.run_id,work_date=excluded.work_date,user_id=excluded.user_id,bound_at=excluded.bound_at')
-        .bind(st.id,body.deviceKey,body.runId,workDay(),user.id,now()).run();
       await rollDay(db);
       const active=await db.prepare("SELECT id FROM shifts WHERE status='open' AND correction=0 ORDER BY id DESC LIMIT 1").first();
-      return finish({ok:true,status:'bound',employee:accountView(user),shiftId:active?.id||0,note:'Сканер назначен. Можно сканировать товары.'});
+      if(!active)return finish({status:'unbound',error:'Дождитесь открытия смены на ШК, затем считайте личный QR.'});
+      await db.prepare('INSERT INTO scanner_bindings (station_id,device_key,run_id,work_date,user_id,bound_at) VALUES (?,?,?,?,?,?) ON CONFLICT(station_id,device_key) DO UPDATE SET run_id=excluded.run_id,work_date=excluded.work_date,user_id=excluded.user_id,bound_at=excluded.bound_at')
+        .bind(st.id,body.deviceKey,body.runId,workDay(),user.id,now()).run();
+      return finish({ok:true,status:'bound',employee:accountView(user),shiftId:active.id,note:'Сканер назначен. Можно сканировать товары.'});
     }
     const user=await db.prepare("SELECT u.* FROM scanner_bindings b JOIN users u ON u.id=b.user_id JOIN scanner_cards c ON c.user_id=u.id WHERE b.station_id=? AND b.device_key=? AND b.run_id=? AND b.work_date=? AND u.active=1 AND u.role='employee'")
       .bind(st.id,body.deviceKey,body.runId,workDay()).first();
@@ -167,6 +168,10 @@ export async function publicPackingRead(request,env,ctx,packing) {
       const response=await call(url.pathname+url.search);
       const headers=new Headers(response.headers);headers.delete('set-cookie');headers.set('Cache-Control','no-store');
       const state=await response.json();
+      if(state.history)state.history=state.history.filter(row=>row.status!=='draft');
+      if(state.shift?.status==='draft'){
+        state.shift=null;state.items=[];state.imports=[];state.scans=[];
+      }
       for(const row of state.history||[])delete row.operator;
       if(state.shift){delete state.shift.operator;delete state.shift.employeeIds;delete state.shift.bonus_cents;}
       for(const row of state.items||[])delete row.packed_by;

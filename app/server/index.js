@@ -1,13 +1,13 @@
 import {folderImport} from './folder-import.mjs';
-import {dayInMoscow} from './ledger.mjs';
+import {dayInMoscow,rollDay} from './ledger.mjs';
 import {bonusFetch} from './bonus.mjs';
 import {peopleFetch} from './kontur-stats.mjs';
 import {chatFetch} from './kontur-chat.mjs';
 import {boardFetch,boardHtml} from './kontur-board.mjs';
 // Номер версии на сайте: увеличивать при каждом изменении программы.
 import {workplaceHtml} from './workplace.mjs';
-const KONTUR_VERSION=11111;
-const KONTUR_RELEASE='0.1.1';
+const KONTUR_VERSION=11112;
+const KONTUR_RELEASE='0.1.2';
 const KONTUR_LABEL=KONTUR_RELEASE+':'+KONTUR_VERSION;
 import { welcomeHtml } from './welcome.mjs';
 import packing from './packing-original.js';
@@ -31,8 +31,9 @@ export default {
     if(path==='/api/backup')return Response.json({error:'Выгрузка данных для переноса отключена.'},{status:410,headers:{'Cache-Control':'no-store'}});
     if(path==='/api/program-version')return Response.json({version:KONTUR_VERSION,displayVersion:KONTUR_LABEL},{headers:{'Cache-Control':'no-store'}});
     if(path==='/api/packing-revision'&&request.method==='GET'){
-      const {revision}=await env.DB.prepare('SELECT revision FROM packing_revision WHERE id=1').first();
-      return Response.json({revision:dayInMoscow()+'-'+revision},{headers:{'Cache-Control':'no-store'}});
+      await rollDay(env.DB);
+      const {revision,active,draft}=await env.DB.prepare("SELECT revision,(SELECT id FROM shifts WHERE status='open' LIMIT 1) AS active,EXISTS(SELECT 1 FROM shifts WHERE status='draft') AS draft FROM packing_revision WHERE id=1").first();
+      return Response.json({revision:dayInMoscow()+'-'+revision,active,preparing:!!draft},{headers:{'Cache-Control':'no-store'}});
     }
     if(path==='/packing-workspace' && request.method==='GET') {
       const source=new URL('/',request.url);source.searchParams.set('station','1');

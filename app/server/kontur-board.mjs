@@ -1,11 +1,13 @@
 // Табло для большого экрана (/board) и его данные (/api/kontur-board). Только чтение, без входа —
-// как вкладка «Статистика». Текущая смена: последняя открытая, иначе последняя.
+// как вкладка «Статистика». Не показывать на табло план в подготовке.
+import {rollDay} from './ledger.mjs';
 const json = (value, status = 200) => Response.json(value, {status, headers:{'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}});
 const OK = "s.status IN ('packed','packed_debt')";
 export async function boardData(env) {
   const db = env.DB;
-  const shift = await db.prepare("SELECT id, work_date, status FROM shifts ORDER BY CASE status WHEN 'open' THEN 0 ELSE 1 END, id DESC LIMIT 1").first();
-  if (!shift) return {shift:null, departments:[], people:[], recent:[], totals:{plan:0, packed:0, debts:0, review:0}};
+  await rollDay(db);
+  const shift = await db.prepare("SELECT id, work_date, status FROM shifts ORDER BY CASE status WHEN 'open' THEN 0 WHEN 'draft' THEN 1 ELSE 2 END, id DESC LIMIT 1").first();
+  if (!shift || shift.status==='draft') return {shift:null, departments:[], people:[], recent:[], totals:{plan:0, packed:0, debts:0, review:0}};
   const now = Date.now(), hourAgo = new Date(now - 3600e3).toISOString();
   const departments = (await db.prepare(`SELECT department, SUM(expected) AS plan, SUM(CASE WHEN packed > expected THEN expected ELSE packed END) AS packed,
       COUNT(DISTINCT supply) AS supplies FROM items WHERE shift_id = ? GROUP BY department ORDER BY department`).bind(shift.id).all()).results

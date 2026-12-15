@@ -1,6 +1,8 @@
 // v100. All decisions about a scan are made by the INSERT in SQLite.
 // Migration 0016 applies the matching counter or settlement in the same statement.
-export const dayInMoscow=()=>new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Moscow',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
+const moscowDay=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Moscow',year:'numeric',month:'2-digit',day:'2-digit'});
+export const dayInMoscow=(now=new Date())=>moscowDay.format(now);
+export const closingTime=day=>new Date(day+'T23:59:00+03:00').toISOString();
 export function sticker(value){
   const raw=String(value??'').trim();
   if(/^\d+(\s+\d+)+$/.test(raw))return raw.replace(/\s+/g,'');
@@ -11,17 +13,12 @@ export function sticker(value){
   return n>0?String(n):raw;
 }
 
-export async function rollDay(db){
-  const day=dayInMoscow();
-  const old=await db.prepare("SELECT id FROM shifts WHERE status='open' AND correction=0 AND work_date<? ORDER BY id DESC LIMIT 1").bind(day).first();
-  if(!old)return;
-  const at=new Date().toISOString();
-  await db.batch([
-    db.prepare("UPDATE shifts SET status='closed',closed_at=? WHERE id=? AND status='open' AND correction=0").bind(at,old.id),
-    db.prepare(`INSERT INTO shifts(work_date,operator,employee_ids,status,created_at)
-      SELECT ?,operator,employee_ids,'open',? FROM shifts WHERE id=? AND changes()=1
-      AND NOT EXISTS(SELECT 1 FROM shifts WHERE status='open')`).bind(day,at,old.id)
-  ]);
+// Also run on the first request after downtime. Store the scheduled cutoff,
+// never the time somebody happened to open the browser the following morning.
+export async function rollDay(db,now=new Date()){
+  const at=now.toISOString();
+  const due=await db.prepare("SELECT id FROM shifts WHERE status='open' AND auto_close_at<=? LIMIT 1").bind(at).first();
+  if(due)await db.prepare("UPDATE shifts SET status='closed',closed_at=auto_close_at,correction=0 WHERE status='open' AND auto_close_at<=?").bind(at).run();
 }
 
 // A duplicate sticker across closed sheets must never settle multiple orders.
@@ -67,7 +64,8 @@ SELECT sid, i.id,code,code,COALESCE(i.supply,d.supply),result,
     ELSE 'Стикер отсутствует в загруженных листах и долгах' END,
     ?,actor,?
 FROM decision d LEFT JOIN items i ON i.id=CASE WHEN result='packed_debt' THEN debt WHEN requested=0 AND nc=1 THEN item END
-WHERE EXISTS(SELECT 1 FROM shifts WHERE id=sid AND status='open')
+WHERE EXISTS(SELECT 1 FROM shifts WHERE id=sid AND status='open'
+  AND auto_close_at>strftime('%Y-%m-%dT%H:%M:%fZ','now'))
 `;
 
 export async function scanResult(db,key){

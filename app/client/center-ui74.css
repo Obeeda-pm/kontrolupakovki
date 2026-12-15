@@ -176,3 +176,31 @@ html body .folder72 .folder-alt:hover{background:#7895bc50}
 html body .folder72 button:not(:disabled){cursor:pointer}
 body .center-app .center-sidebar[data-kontur-version]:after{content:"КОНТУР · " attr(data-kontur-version);letter-spacing:0.03em}
 body .center-app.nav-collapsed69 .center-sidebar[data-kontur-version]:after{content:attr(data-kontur-version);font-size:9px;letter-spacing:0;overflow-wrap:anywhere}
+
+/* Preparing the shared shift plan */
+.center-app .prepare-panel,.center-app .draft-bar{
+  --plan-card:#fff;--plan-border:#dfe7ef;--plan-title:#152f4c;--plan-text:#53687d;--plan-mark:#a8480b;
+  color:var(--plan-title);background:var(--plan-card);border:1px solid var(--plan-border);border-radius:16px
+}
+html.kg .center-app .prepare-panel,html.kg .center-app .draft-bar{
+  --plan-card:rgba(26,44,68,.76);--plan-border:#ffffff24;--plan-title:#f2f7ff;--plan-text:#c1d0e3;--plan-mark:#ffad6e
+}
+.center-app .prepare-panel{display:grid;grid-template-columns:1.04fr 1fr;align-items:center;margin:clamp(16px,5vh,60px) auto;max-width:980px;padding:clamp(22px,4vw,48px);gap:clamp(24px,4vw,56px)}
+.center-app .prepare-panel small{color:var(--plan-mark);font-weight:750;letter-spacing:.11em;font-size:12px}
+.center-app .prepare-panel h2{color:var(--plan-title);font-size:clamp(23px,2.4vw,32px);line-height:1.2;font-weight:720;letter-spacing:-.02em;margin:12px 0}
+.center-app .prepare-panel p,.center-app .draft-bar p,.center-app .prepare-panel li span{color:var(--plan-text);font-size:14px;line-height:1.55}
+.center-app .prepare-panel p{margin:0 0 24px}
+.center-app .prepare-panel ol{display:grid;gap:22px;counter-reset:plan;margin:0;padding:0;list-style:none}
+.center-app .prepare-panel li{display:grid;grid-template-columns:32px 1fr;column-gap:13px;row-gap:3px;counter-increment:plan}
+.center-app .prepare-panel li::before{content:counter(plan);display:grid;place-items:center;grid-row:span 2;width:32px;height:32px;border-radius:10px;background:#f5843020;color:var(--plan-mark);font-weight:bold}
+.center-app .prepare-panel li strong,.center-app .draft-bar strong{font-size:16px;font-weight:680;line-height:1.4;color:var(--plan-title)}
+.center-app .draft-bar{display:flex;justify-content:space-between;align-items:center;gap:15px;flex-wrap:wrap;margin:0 0 16px;padding:17px 20px}
+.center-app .draft-bar p{margin:4px 0 0}
+.center-app .prepare-panel .primary-button,.center-app .draft-bar .primary-button{background:#ff994b!important;color:#182a40!important;font-size:15px;font-weight:700;border-radius:9px;min-height:44px;padding:10px 21px;cursor:pointer}
+.center-app .prepare-panel .primary-button:hover,.center-app .draft-bar .primary-button:hover{background:#ffb16e!important}
+.center-app .shift-state68.draft{color:#ad510e;background:#fa842518}
+html.kg .center-app .shift-state68.draft{color:#ffb877;background:#fa84251f}
+@media(max-width:780px){
+  .center-app .prepare-panel{grid-template-columns:1fr}
+  .center-app .prepare-panel .primary-button,.center-app .draft-bar .primary-button{width:100%}
+}

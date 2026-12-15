@@ -20,6 +20,9 @@ try {
     db.prepare('INSERT INTO d1_migrations(name) VALUES (?)').run(name);
   }
   db.exec("INSERT INTO shifts(work_date,operator,created_at) VALUES('2026-12-15','Проверка',CURRENT_TIMESTAMP)");
+  const addUser=db.prepare("INSERT INTO users(full_name,name_key,email,role,password_salt,password_hash,created_at,permissions_json) VALUES(?,?,?,'barcode_manager','','',CURRENT_TIMESTAMP,?)");
+  addUser.run('Обычный ШК','обычный шк','default@invalid',JSON.stringify(['import','move_supply','delete_supply','assign_department']));
+  addUser.run('Особые права','особые права','custom@invalid','["import"]');
   await writeFile(join(data,'backup-destination.txt'),mirror);
   await beforeUpdate(data);
   const name=(await readdir(mirror)).find(n=>n.startsWith('before-update-'));
@@ -29,6 +32,11 @@ try {
   console.log('OK Проверенная копия перед обновлением включает записи из WAL открытой базы.');
 
   db.exec(await readFile(join(migrations,files.at(-1)),'utf8'));
+  assert.equal(db.prepare("SELECT auto_close_at FROM shifts WHERE status='open'").get().auto_close_at,'2026-12-15T20:59:00.000Z');
+  const permissions=db.prepare('SELECT permissions_json FROM users WHERE email=?');
+  assert.ok(JSON.parse(permissions.get('default@invalid').permissions_json).includes('start_shift'));
+  assert.deepEqual(JSON.parse(permissions.get('custom@invalid').permissions_json),['import']);
+  console.log('OK Для текущей смены задано закрытие в 23:59 МСК. Особые права ШК сохранены.');
   db.prepare('INSERT INTO d1_migrations(name) VALUES (?)').run(files.at(-1));
   await beforeUpdate(data);
   assert.equal((await readdir(mirror)).length,1);

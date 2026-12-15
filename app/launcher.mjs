@@ -8,6 +8,7 @@ import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createInterface } from "node:readline/promises";
 import { beforeUpdate, schedule, databasePath } from "./local/backup.mjs";
+import { scheduleShiftClock } from "./local/shift-clock.mjs";
 
 const root = dirname(fileURLToPath(import.meta.url));
 const wrangler = join(root, "node_modules", "wrangler", "bin", "wrangler.js");
@@ -96,8 +97,9 @@ const server = spawn(process.execPath, [wrangler, "dev", "--config", config, "--
   stdio: "inherit",
   env: { ...process.env, WRANGLER_SEND_METRICS: "false" },
 });
-server.on("error", error => { console.error(error); process.exitCode = 1; });
-server.on("exit", code => { stopBackups(); process.exitCode = code || 0; });
+const stopShiftClock=scheduleShiftClock(host,port);
+server.on("error", error => { stopShiftClock(); stopBackups(); console.error(error); process.exitCode = 1; });
+server.on("exit", code => { stopShiftClock(); stopBackups(); process.exitCode = code || 0; });
 process.on("SIGINT", () => server.kill("SIGINT"));
 process.on("SIGTERM", () => server.kill("SIGTERM"));
 
