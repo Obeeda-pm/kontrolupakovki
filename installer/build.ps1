@@ -32,7 +32,7 @@ $details=@{version=$version;sha256=(Get-FileHash $workplace -Algorithm SHA256).H
 $base=(Get-Item app).FullName
 foreach($file in Get-ChildItem app -Recurse -File -Force){
     $rel=$file.FullName.Substring($base.Length+1)
-    if($rel -match '^server\\scanner-app\\|^server\\service\\|^client\\downloads\\'){continue}
+    if($rel -match '^server\\scanner-app\\|^server\\service\\|^client\\downloads\\|vinext-server\.json$'){continue}
     if($rel -match '(^|\\)(\.wrangler|node_modules|\.git|backups|state)\\|\.(log|bak|sqlite.*|config|dat|zip|pem|exe|key|pfx)$|(^|\\)\.env'){throw "Unexpected file: $rel"}
     $dest=Join-Path $stage $rel
     [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($dest))
@@ -52,7 +52,23 @@ $payload=Join-Path $out 'application.zip'
 Write-Release (Get-FileHash $payload -Algorithm SHA256).Hash
 $exe=Join-Path $dist 'Kontur-Server-Setup.exe'
 Build-Kontur $exe Setup @('installer\Setup.cs','installer\Engine.cs',"/resource:$runtime,runtime.zip","/resource:$payload,application.zip",'/platform:x64')
+# A small, offline upgrade EXE reuses the already installed runtime. Hash the
+# pristine input archive entries, never the active installation on the build PC.
+$manifest=Join-Path $out 'runtime.sha256'
+$archive=[IO.Compression.ZipFile]::OpenRead($runtime)
+$sha=[Security.Cryptography.SHA256]::Create()
+try {
+    $entries=foreach($entry in $archive.Entries) {
+        if(!$entry.Name){continue}
+        $stream=$entry.Open()
+        try {([BitConverter]::ToString($sha.ComputeHash($stream))).Replace('-','')+'  '+$entry.FullName}
+        finally {$stream.Dispose()}
+    }
+    [IO.File]::WriteAllLines($manifest,[string[]]$entries,[Text.UTF8Encoding]::new($false))
+} finally {$archive.Dispose();$sha.Dispose()}
+$update=Join-Path $dist 'Kontur-Update.exe'
+Build-Kontur $update Setup @('installer\Setup.cs','installer\Engine.cs','/define:UPDATE_ONLY',"/resource:$manifest,runtime.sha256","/resource:$payload,application.zip",'/platform:x64')
 Copy-Item -LiteralPath $workplace -Destination $dist -Force
-$hashes=foreach($p in @($exe,$workplace,$runtime)){(Get-FileHash $p -Algorithm SHA256).Hash+'  '+[IO.Path]::GetFileName($p)}
+$hashes=foreach($p in @($exe,$update,$workplace)){(Get-FileHash $p -Algorithm SHA256).Hash+'  '+[IO.Path]::GetFileName($p)}
 $hashes|Set-Content (Join-Path $dist SHA256.txt) -Encoding ascii
 $hashes

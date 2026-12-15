@@ -100,10 +100,40 @@ internal static class Engine {
             }
         }
     }
-    public static void Unpack(string dir){
+#if UPDATE_ONLY
+    // Reuse only the exact runtime files from the original release archive.
+    // In particular, never copy the old application's state, scripts or config.
+    static void CopyRuntime(string previous,string dir){
+        if(String.IsNullOrEmpty(previous))throw new Exception("Сервер не установлен. Используйте Kontur-Server-Setup.exe.");
+        CheckFolder(previous);
+        using(var reader=new StreamReader(Assembly.GetExecutingAssembly().GetManifestResourceStream("runtime.sha256"),Encoding.UTF8)){
+            string line;
+            while((line=reader.ReadLine())!=null){
+                if(line.Length<67||line.Substring(64,2)!="  ")throw new InvalidDataException("Повреждён список компонентов.");
+                string path=line.Substring(66);
+                if((path!="node.exe"&&!path.StartsWith("node_modules/",StringComparison.Ordinal))||
+                    path.Contains(":")||path.Contains("\\")||path.Split('/').Any(s=>s==""||s=="."||s==".."))
+                    throw new InvalidDataException("Некорректное имя компонента.");
+                string source=Path.Combine(previous,path),dest=Path.Combine(dir,path);
+                Directory.CreateDirectory(Path.GetDirectoryName(dest));
+                if(!File.Exists(source))throw new InvalidDataException("Не найден компонент "+path+". Запустите полный Kontur-Server-Setup.exe.");
+                using(var input=File.OpenRead(source))
+                using(var output=new FileStream(dest,FileMode.CreateNew,FileAccess.Write,FileShare.None))
+                    input.CopyTo(output);
+                if(Common.Sha(dest)!=line.Substring(0,64))
+                    throw new InvalidDataException("Версия компонента "+path+" отличается. Запустите полный Kontur-Server-Setup.exe.");
+            }
+        }
+    }
+#endif
+    public static void Unpack(string dir,string previous=null){
         if(Directory.Exists(dir))throw new Exception("Папка версии уже существует.");
         Directory.CreateDirectory(dir);
+#if UPDATE_ONLY
+        CopyRuntime(previous,dir);
+#else
         Extract("runtime.zip",dir,Release.RuntimeHash);
+#endif
         Extract("application.zip",dir,Release.AppHash);
         foreach(string name in new[]{"node.exe","version.txt","launcher.mjs","Kontur.exe","server-only.flag",@"server\service\KonturService.exe",@"client\downloads\Kontur-Workplace-"+Release.Number+".exe"}){
             if(!File.Exists(Path.Combine(dir,name)))throw new Exception("Установка неполная. Отсутствует "+name);
@@ -150,6 +180,11 @@ internal static class Engine {
     public static string Install(string source,string name,string password,bool lan,Action<string> progress){
         CheckFolder(Root);Directory.CreateDirectory(Root);
         string previous=Installed();
+#if UPDATE_ONLY
+        if(previous==null||!Directory.Exists(State))throw new Exception("Сервер или рабочая база не найдены. Проверьте установку.");
+        if(int.Parse(File.ReadAllText(Path.Combine(previous,"version.txt")))>=Release.Number)
+            throw new Exception("Уже установлена эта или более новая версия.");
+#endif
         if(previous!=null&&int.Parse(File.ReadAllText(Path.Combine(previous,"version.txt")))>Release.Number)
             throw new Exception("Уже установлена более новая версия. Установка старой версии запрещена.");
         if(previous!=null&&!Directory.Exists(State))throw new Exception("База прежней службы не найдена. Проверьте данные перед переустановкой.");
@@ -158,7 +193,7 @@ internal static class Engine {
         string job=Guid.NewGuid().ToString("N"),dest=Path.Combine(Root,"v"+Release.Number+"-"+job.Substring(0,8));
         string oldState=Path.Combine(Data,"previous-"+job);
         progress("Проверяем и распаковываем компоненты Windows…");
-        Unpack(dest);
+        Unpack(dest,previous);
         File.WriteAllText(Path.Combine(dest,@"server\service\KonturService.config"),"LOCALAPPDATA="+DataBase+Environment.NewLine,new UTF8Encoding(false));
         bool stopped=false,switched=false,movedOld=false,registered=false;
         try{

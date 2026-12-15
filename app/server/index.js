@@ -6,7 +6,7 @@ import {chatFetch} from './kontur-chat.mjs';
 import {boardFetch,boardHtml} from './kontur-board.mjs';
 // Номер версии на сайте: увеличивать при каждом изменении программы.
 import {workplaceHtml} from './workplace.mjs';
-const KONTUR_VERSION=102;
+const KONTUR_VERSION=103;
 import { welcomeHtml } from './welcome.mjs';
 import packing from './packing-original.js';
 import { scannerFetch,publicPackingRead } from './employee-scanners.mjs';

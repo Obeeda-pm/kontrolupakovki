@@ -32,7 +32,7 @@ internal class PanelWindow : Wizard {
         ActionButton("Состояние копий",299,348,257,false,delegate{Backup("Состояние резервных копий");});
         ActionButton("Проверить восстановление",27,405,257,false,delegate{Backup("Проверить восстановление");});
         ActionButton("Вторая папка",299,405,257,false,delegate{Backup("Настроить вторую копию");});
-        ActionButton("Обновить через GitHub",27,462,257,false,delegate{Updates();});
+        ActionButton("Проверить обновления",27,462,257,false,delegate{Updates();});
         ActionButton("Инструкция",299,462,257,false,delegate{Common.Open(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"Инструкция.txt"));});
     }
     static void Backup(string name){
@@ -41,7 +41,7 @@ internal class PanelWindow : Wizard {
         }catch(Exception ex){Common.Error(ex);}
     }
     static void Updates(){
-        if(MessageBox.Show("Установлена версия "+Release.Number+". Войдите в GitHub с доступом к закрытому репозиторию. Если вышла новая версия, скачайте Kontur-Server-Setup.exe и запустите после завершения сборки.\n\nОткрыть последний выпуск?","Обновление сервера",MessageBoxButtons.OKCancel,MessageBoxIcon.Information)==DialogResult.OK)
+        if(MessageBox.Show("Установлена версия "+Release.Number+". Если вышла новая версия, скачайте Kontur-Update.exe. После завершения сборки запустите его на главном ПК. Можно перенести файл на флешке.\n\nОткрыть последний выпуск на GitHub?","Обновление сервера",MessageBoxButtons.OKCancel,MessageBoxIcon.Information)==DialogResult.OK)
             Common.Open(Common.Repo+"/releases/latest");
     }
     [STAThread] public static void Main(string[] args){

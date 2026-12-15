@@ -1,4 +1,5 @@
 # Tests only the release files, no Windows service or network changes.
+param([string]$PreviousFolder)
 $ErrorActionPreference='Stop'
 $root=Split-Path -Parent $PSScriptRoot
 $work=Join-Path $root ('out\Kontur-Check-'+[guid]::NewGuid().ToString('N').Substring(0,8))
@@ -36,4 +37,23 @@ foreach($file in 'node.exe','server-only.flag','server\service\KonturService.exe
 }
 $bad=Get-ChildItem -LiteralPath $work -Recurse -File -Force | Where-Object {$_.FullName.Substring($work.Length) -match '\\(\.git|backups|\.wrangler|pending|state)\\|\.(dat|sqlite.*|config|bak|log|key|pem)$'}
 if($bad){throw 'Local files found in the release'}
+$update=Join-Path $root 'dist\Kontur-Update.exe'
+if(([Diagnostics.FileVersionInfo]::GetVersionInfo($update)).FileBuildPart -ne $version){throw 'Updater version mismatch'}
+$upgraded=$work+'-upgrade'
+if(!$PreviousFolder){$PreviousFolder=$work}
+function Test-KonturUpgrade([string]$Source,[string]$Target,[int]$ExpectedCode){
+   $proc=Start-Process -FilePath $update -ArgumentList @('/verify',('"'+$Target+'"'),('"'+$Source+'"')) -PassThru -WindowStyle Hidden -Wait
+   if($proc.ExitCode -ne $ExpectedCode){throw "Upgrade verification failed $($proc.ExitCode)"}
+}
+Test-KonturUpgrade $PreviousFolder $upgraded 0
+foreach($file in Get-ChildItem -LiteralPath $work -Recurse -File -Force){
+    $rel=$file.FullName.Substring($work.Length+1)
+    if((Get-FileHash -LiteralPath $file.FullName).Hash -ne (Get-FileHash -LiteralPath (Join-Path $upgraded $rel)).Hash){throw "Upgrade mismatch $rel"}
+}
+if((Get-ChildItem $upgraded -Recurse -File -Force).Count -ne (Get-ChildItem $work -Recurse -File -Force).Count){throw 'Additional files after upgrade'}
+$invalid=$work+'-invalid-source'
+[void][IO.Directory]::CreateDirectory($invalid)
+[IO.File]::WriteAllText((Join-Path $invalid 'node.exe'),'invalid runtime')
+Test-KonturUpgrade $invalid ($work+'-invalid') 8
+Write-Host "Offline upgrade matches the full release. Damaged runtime rejected."
 Write-Host "Release $version OK. Extracted in $work"

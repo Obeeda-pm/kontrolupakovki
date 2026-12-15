@@ -8,13 +8,29 @@ using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 
 internal class Setup : Wizard {
+    readonly Label status;
+    readonly Button go,cancel;
+    readonly bool existing;
+    bool busy;
+#if UPDATE_ONLY
+    public Setup():base("Обновление сервера","АВТОНОМНОЕ ОБНОВЛЕНИЕ",415){
+        string old=Engine.Installed();
+        if(old==null||!Directory.Exists(Engine.State))throw new Exception("Не найден установленный сервер с базой. Для первой установки используйте Kontur-Server-Setup.exe.");
+        int installed=int.Parse(File.ReadAllText(Path.Combine(old,"version.txt")));
+        if(installed>=Release.Number)throw new Exception("На сервере версия "+installed+". Это обновление не требуется.");
+        existing=true;
+        Note("Версия "+installed+"   →   "+Release.Number,118,30,true);
+        Note("Закройте модули сканеров после завершения работы. Обновление проверит компоненты, остановит службу и создаст резервную копию. Смены, сотрудники и ключи ПК сохранятся.",160,84);
+        status=Note("Интернет не требуется. Порт сервера остаётся 8787.",255,76);
+        cancel=ActionButton("Отмена",27,344,135,false,delegate{Close();});
+        go=ActionButton("Обновить",365,344,190,true,Begin);
+        FormClosing+=delegate(object o,FormClosingEventArgs e){if(busy)e.Cancel=true;};
+    }
+#else
     readonly TextBox name,pass,confirm;
     readonly CheckBox lan;
-    readonly Label status;
     readonly ComboBox mode;
-    readonly Button go,cancel;
-    readonly bool existing,legacy;
-    bool busy;
+    readonly bool legacy;
     public Setup():base("Сервер упаковки","УСТАНОВКА И ОБНОВЛЕНИЕ",551){
         string old=Engine.Installed();
         existing=Directory.Exists(Engine.State)||old!=null;
@@ -44,6 +60,7 @@ internal class Setup : Wizard {
         go=ActionButton(existing?"Обновить":"Установить",365,489,190,true,Begin);
         FormClosing+=delegate(object o,FormClosingEventArgs e){if(busy)e.Cancel=true;};
     }
+#endif
     async void Begin(object sender,EventArgs args){
         if(busy)return;
         try{
@@ -54,6 +71,10 @@ internal class Setup : Wizard {
                 return;
             }
             string from="",user="",secret="";
+#if UPDATE_ONLY
+            bool allow=false;
+#else
+            bool allow=lan.Checked;
             if(!existing&&mode.SelectedIndex==0){
                 user=name.Text.Trim();secret=pass.Text;
                 if(!Regex.IsMatch(user,@"^\S+\s+\S+(\s+\S+)*$"))throw new Exception("Введите фамилию и имя через пробел.");
@@ -65,29 +86,42 @@ internal class Setup : Wizard {
                     from=Path.GetDirectoryName(dialog.FileName);
                 }
             }else if(!existing)from="--legacy";
+#endif
             if(existing&&MessageBox.Show("Все рабочие места закончили сканирование? Сервер остановится для обновления.","Обновить Контур",MessageBoxButtons.YesNo,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return;
-            busy=true;go.Enabled=cancel.Enabled=mode.Enabled=lan.Enabled=name.Enabled=pass.Enabled=confirm.Enabled=false;
-            bool allow=lan.Checked;
+            busy=true;go.Enabled=cancel.Enabled=false;
+#if !UPDATE_ONLY
+            mode.Enabled=lan.Enabled=name.Enabled=pass.Enabled=confirm.Enabled=false;
+#endif
             var progress=new Progress<string>(text=>status.Text=text);
             var warnings=await Task.Run(()=>Engine.Install(from,user,secret,allow,((IProgress<string>)progress).Report));
+#if !UPDATE_ONLY
             pass.Clear();confirm.Clear();
+#endif
             if(warnings!="")MessageBox.Show(warnings,"Сервер запущен с замечаниями",MessageBoxButtons.OK,MessageBoxIcon.Warning);
             busy=false;
             Common.Open(Path.Combine(Engine.Installed(),"Kontur.exe"));
             Close();
         }catch(Exception e){
-            busy=false;go.Enabled=cancel.Enabled=mode.Enabled=lan.Enabled=true;
+            busy=false;go.Enabled=cancel.Enabled=true;
+#if !UPDATE_ONLY
+            mode.Enabled=lan.Enabled=true;
             name.Enabled=pass.Enabled=confirm.Enabled=!existing&&mode.SelectedIndex==0;
+#endif
             status.Text="Установка не завершена. Проверьте сообщение программы.";
             Common.Error(e);
         }
     }
     [STAThread] public static int Main(string[] args){
         try {
-            if(args.Length==2&&args[0]=="/verify"){
+            if(args.Length>=1&&args[0]=="/verify"){
+#if UPDATE_ONLY
+                if(args.Length!=3)return 7;
+#else
+                if(args.Length!=2)return 7;
+#endif
                 var folder=Path.GetFullPath(args[1]);
                 if(!Path.GetFileName(folder).StartsWith("Kontur-Check-")||Directory.Exists(folder))return 7;
-                Engine.Unpack(folder);return 0;
+                Engine.Unpack(folder,args.Length==3?Path.GetFullPath(args[2]):null);return 0;
             }
             if(!Environment.Is64BitOperatingSystem)throw new Exception("Требуется 64-разрядная Windows.");
             if(!new WindowsPrincipal(WindowsIdentity.GetCurrent()).IsInRole(WindowsBuiltInRole.Administrator)){
