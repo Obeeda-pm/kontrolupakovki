@@ -1,0 +1,1 @@
+var e=`force-dynamic`;async function t(){return new Response(null,{status:410,headers:{"Cache-Control":`no-store`}})}export{t as GET,e as dynamic};

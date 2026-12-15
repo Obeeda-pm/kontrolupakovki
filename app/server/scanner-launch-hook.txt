@@ -1,0 +1,6 @@
+
+// SCANNER_BROWSER_START_V56
+if (typeof server !== 'undefined') {
+  import('./server/auto-start-scanners.mjs').then(module => module.startScannerModule(root, server, port)).catch(error => console.error('[Scanners]', error.message));
+}
+// SCANNER_BROWSER_END_V56

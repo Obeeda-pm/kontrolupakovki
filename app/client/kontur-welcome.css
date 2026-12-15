@@ -1,0 +1,38 @@
+/* Контур v92: тёмное стекло главной страницы. Часть 1 — сгенерировано из стилей welcome.mjs, часть 2 — доводка и анимации */
+html.kg body{background:rgba(255,255,255,0.06);color:rgba(238,243,248,1)}html.kg .rail{background:rgba(255,255,255,0.13);color:white}html.kg .mark{color:rgba(249,175,118,1)}html.kg .logo small{color:rgba(232,238,245,0.62)}html.kg .rail a{color:#d8e5f4}html.kg .rail .current{background:#ef7b21;color:white}html.kg .rail .detail{color:rgba(232,238,245,0.62)}html.kg .version{color:rgba(232,238,245,0.62);border-top:1px solid rgba(255,255,255,0.023)}html.kg .top{border-bottom:1px solid rgba(184,159,122,0.5);color:rgba(214,224,234,1)}html.kg .dot{background:#ec7b24}html.kg .eyebrow{color:rgba(232,178,135,1)}html.kg p{color:rgba(232,238,245,0.62)}html.kg .card{background:rgba(255,255,255,0.06);border:1px solid rgba(184,158,122,0.5);box-shadow:0 8px 30px rgba(0,0,0,0.121)}html.kg .card.primary{border-top:4px solid #ee7c24}html.kg .icon{background:rgba(255,147,26,0.18);color:rgba(243,177,125,1)}html.kg .icon svg{stroke:currentColor;fill:none}html.kg .secondary .icon{background:rgba(255,255,255,0.06);color:rgba(156,185,212,1)}html.kg .tag{color:rgba(232,238,245,0.62)}html.kg .step{color:rgba(214,224,234,1)}html.kg .num{background:rgba(255,255,255,0.06);color:rgba(155,185,212,1)}html.kg .button{background:#ed7b23;color:white}html.kg .secondary .button{color:rgba(149,185,218,1);background:rgba(255,255,255,0.06)}html.kg a:focus-visible{outline:3px solid #e09c50}html.kg .roles span{background:rgba(255,255,255,0.06);border:1px solid rgba(119,150,187,0.5);color:rgba(214,224,234,1)}html.kg .bottom{background:rgba(255,255,255,0.06);border:1px solid rgba(255,255,255,0.12)}html.kg footer{color:rgba(232,238,245,0.62)}html.kg .departments span+span:before{color:rgba(218,184,149,1)}
+
+/* Контур v92 · «Тёмное стекло» для главной страницы */
+html.kg{color-scheme:dark;background:#0b1828!important}
+html.kg body{background:transparent!important;color:#eef3f8!important}
+html.kg body::before{content:"";position:fixed;inset:0;z-index:-2;background:linear-gradient(135deg,#0a1626 0%,#122a44 52%,#191f3b 100%);pointer-events:none}
+html.kg body::after{content:"";position:fixed;inset:-25%;z-index:-1;pointer-events:none;background:radial-gradient(38% 34% at 30% 22%,rgba(238,124,36,.30),transparent 70%),radial-gradient(42% 40% at 82% 80%,rgba(64,118,214,.32),transparent 70%),radial-gradient(30% 28% at 75% 12%,rgba(46,158,100,.12),transparent 70%);will-change:transform}
+html.kg .shell,html.kg .content{background:transparent!important}
+html.kg .rail{background:rgba(6,14,24,.55)!important;backdrop-filter:blur(18px) saturate(1.35);-webkit-backdrop-filter:blur(18px) saturate(1.35);border-right:1px solid rgba(255,255,255,.07)}
+html.kg .rail .current{background:#ee7c24!important;color:#fff!important;box-shadow:0 0 24px rgba(238,124,36,.45)}
+html.kg h1,html.kg h2{color:#fff!important}
+html.kg .card,html.kg .bottom{background:rgba(255,255,255,.065)!important;border:1px solid rgba(255,255,255,.13)!important;backdrop-filter:blur(18px) saturate(1.35);-webkit-backdrop-filter:blur(18px) saturate(1.35);box-shadow:0 14px 40px rgba(0,0,0,.32),inset 0 1px 0 rgba(255,255,255,.08)!important}
+html.kg .card.primary{border-top:3px solid #ee7c24!important}
+html.kg .card.primary .button{background:#ee7c24!important;color:#fff!important}
+html.kg .secondary .button{background:rgba(255,255,255,.1)!important;color:#fff!important;border:1px solid rgba(255,255,255,.16)}
+html.kg .top{border-color:rgba(255,255,255,.1)!important}
+html.kg .roles span{background:rgba(255,255,255,.06)!important;border-color:rgba(255,255,255,.16)!important;color:#dbe5ef!important}
+html.kg .num{background:rgba(255,255,255,.08)!important;color:#fff!important;border-color:rgba(255,255,255,.18)!important}
+/* анимации */
+@keyframes kgDrift{0%{transform:translate3d(0,0,0) scale(1)}50%{transform:translate3d(4%,3%,0) scale(1.06)}100%{transform:translate3d(-3%,5%,0) scale(1.02)}}
+@keyframes kgRise{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
+@keyframes kgSheen{from{transform:translateX(-120%) skewX(-20deg)}to{transform:translateX(320%) skewX(-20deg)}}
+@keyframes kgGlow{0%,100%{box-shadow:0 14px 40px rgba(0,0,0,.32),0 0 0 0 rgba(238,124,36,0)}50%{box-shadow:0 14px 40px rgba(0,0,0,.32),0 0 34px rgba(238,124,36,.22)}}
+@media (prefers-reduced-motion:no-preference){
+ html.kg body::after{animation:kgDrift 38s ease-in-out infinite alternate}
+ html.kg .intro,html.kg .card,html.kg .bottom,html.kg footer,html.kg .rail nav a{animation:kgRise .6s cubic-bezier(.2,.8,.2,1) both}
+ html.kg .card.primary{animation:kgRise .6s cubic-bezier(.2,.8,.2,1) .08s both,kgGlow 4s ease-in-out 1s infinite}
+ html.kg .card.secondary{animation-delay:.16s}html.kg .bottom{animation-delay:.24s}html.kg footer{animation-delay:.3s}
+ html.kg .rail nav a:nth-child(2){animation-delay:.06s}html.kg .rail nav a:nth-child(3){animation-delay:.12s}
+ html.kg .step{animation:kgRise .5s ease both}html.kg .step:nth-child(1){animation-delay:.25s}html.kg .step:nth-child(2){animation-delay:.33s}html.kg .step:nth-child(3){animation-delay:.41s}
+ html.kg .button{position:relative;overflow:hidden}
+ html.kg .button::after{content:"";position:absolute;top:0;bottom:0;left:0;width:35%;background:linear-gradient(90deg,transparent,rgba(255,255,255,.28),transparent);transform:translateX(-120%) skewX(-20deg)}
+ html.kg .button:hover::after{animation:kgSheen .8s ease}
+}
+html.kg .card{transition:transform .25s ease,border-color .25s ease}
+html.kg .card:hover{transform:translateY(-3px);border-color:rgba(255,255,255,.24)!important}
+html.kg .button{transition:transform .15s ease,filter .2s ease}html.kg .button:hover{filter:brightness(1.08)}html.kg .button:active{transform:scale(.98)}

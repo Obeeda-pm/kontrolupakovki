@@ -1,0 +1,312 @@
+// Запуск с Node.js 24: node --experimental-vm-modules tests/operations.mjs
+// Изолированная проверка архивной сборки. Все данные живут только в SQLite :memory:.
+import {readFileSync, readdirSync} from 'node:fs';
+import {resolve, dirname, sep} from 'node:path';
+import {DatabaseSync} from 'node:sqlite';
+import {randomUUID, pbkdf2Sync, randomBytes} from 'node:crypto';
+import {createContext, SourceTextModule, SyntheticModule, runInContext} from 'node:vm';
+import * as hooks from 'node:async_hooks';
+import assert from 'node:assert/strict';
+
+const root=resolve(import.meta.dirname,'../app');
+const read=file=>readFileSync(resolve(root,file),'utf8');
+const db=new DatabaseSync(':memory:');
+const migrations=readdirSync(resolve(root,'migrations')).filter(f=>f.endsWith('.sql')).sort();
+for(const file of migrations) db.exec(read('migrations/'+file));
+const tables=db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'").all();
+console.log(migrations.length,'миграций,',tables.length,'прикладных таблиц');
+
+// Подмножество D1, используемое обработчиками. Транзакция действует внутри одного batch.
+let simulateFailure=false, fullResponses=[], pauseOnRead=null;
+// Моделируем конкретное чередование двух запросов. Это не оценка частоты совпадений.
+async function afterRead(sql,result){
+  if(pauseOnRead && sql.startsWith(pauseOnRead.prefix)){
+    const pause=pauseOnRead;
+    pauseOnRead=null;
+    pause.reached();
+    await pause.resume;
+  }
+  return result;
+}
+async function interleave(prefix,firstCall,secondCall){
+  const reached=Promise.withResolvers(),release=Promise.withResolvers();
+  pauseOnRead={prefix,reached:reached.resolve,resume:release.promise};
+  const pending=firstCall();
+  try{
+    await Promise.race([reached.promise,pending.then(()=>{throw Error('Не встретился SQL: '+prefix)})]);
+    await secondCall();
+  }finally{release.resolve()}
+  await pending;
+}
+const DB={
+  prepare(sql){
+    const stmt=db.prepare(sql);
+    let args=[];
+    return {
+      bind(...values){args=values;return this},
+      async first(){return afterRead(sql,stmt.get(...args)??null)},
+      async all(){return afterRead(sql,{results:stmt.all(...args)})},
+      async run(){
+        if(simulateFailure && sql.startsWith('INSERT INTO scans ')){
+          simulateFailure=false;
+          throw Error('test-injected-failure');
+        }
+        const info=stmt.run(...args);
+        return {meta:{changes:info.changes,last_row_id:info.lastInsertRowid}};
+      },
+      batchEntry(){return /^\s*SELECT/i.test(sql)?this.all():this.run()}
+    };
+  },
+  async batch(statements){
+    db.exec('BEGIN');
+    try {const out=[]; for(const q of statements) out.push(await q.batchEntry()); db.exec('COMMIT');return out}
+    catch(e){db.exec('ROLLBACK');throw e}
+  }
+};
+const env={DB};
+const context=createContext({process:{env:{}},crypto,Request,Response,Headers,URL,URLSearchParams,TextEncoder,TextDecoder,atob,btoa,
+  console:{...console,error(...args){if(args[1]?.message!=='test-injected-failure') console.error(...args)}}});
+// Подключаем настоящие обработчики маршрутов и адаптеры Request/Response без запуска SSR и веб-сервера.
+const modules=new Map();
+const addVirtual=(id,values)=>modules.set(id,new SyntheticModule(Object.keys(values),function(){
+  for(const [key,value] of Object.entries(values))this.setExport(key,value);
+},{context,identifier:id}));
+addVirtual('cloudflare:workers',{env});
+addVirtual('node:async_hooks',hooks);
+const original=resolve(root,'server/packing-original.js');
+let NextRequest;
+const routes={};
+addVirtual(original,{default:{async fetch(req){
+  const url=new URL(req.url);
+  const fn=routes[url.pathname]?.[req.method];
+  if(!fn)throw Error('Маршрут вне теста '+url.pathname);
+  const r=await fn(new NextRequest(req));
+  if(url.pathname==='/api/packing'&& !url.search &&req.method==='GET'){
+    fullResponses.push((await r.clone().arrayBuffer()).byteLength);
+  }
+  return r;
+}}});
+function moduleFor(id){
+  if(modules.has(id))return modules.get(id);
+  if(!id.startsWith(root+sep))throw Error('Недопустимый импорт '+id);
+  const module=new SourceTextModule(read(id),{context,identifier:id});
+  modules.set(id,module);
+  return module;
+}
+async function load(file){
+  const module=moduleFor(resolve(root,'server',file));
+  if(module.status==='unlinked')await module.link((name,ref)=>moduleFor(name.startsWith('.')?resolve(dirname(ref.identifier),name):name));
+  if(module.status==='linked')await module.evaluate();
+  return module.namespace;
+}
+const app=(await load('index.js')).default;
+NextRequest=(await load('_next/static/server-PZEiQOTU.js')).t;
+for(const [url,key] of Object.entries({auth:'DawRorFh',packing:'BH_cquVn',backup:'DDaJ8UUh','product-photo':'BNE3bBZE'})){
+  routes['/api/'+url]=await load('_next/static/route-'+key+'.js');
+}
+async function request(path,data,headers={},status=200){
+  const req=new Request('http://localhost:8787/api/'+path,data===undefined?{headers}:{headers:{...headers,'content-type':'application/json'},method:'POST',body:JSON.stringify(data)});
+  const res=await app.fetch(req,env,{});
+  const text=await res.text();
+  assert.equal(res.status,status,path+' '+(data?.action||'')+' HTTP '+res.status+' '+(res.status>=400?text.slice(0,200):''));
+  return {body:text?JSON.parse(text):{},cookies:res.headers.getSetCookie().map(s=>s.split(';')[0]).join('; ')};
+}
+const api=async(...args)=>(await request(...args)).body;
+const day=(await load('employee-scanners.mjs')).workDay();
+const password=randomBytes(16).toString('hex'),salt=randomBytes(16).toString('hex');
+db.prepare("INSERT INTO users (full_name,name_key,email,role,password_salt,password_hash,created_at) VALUES (?,?,?,'manager',?,?,?)")
+  .run('Тест Руководитель','тест руководитель','test@internal.invalid',salt,pbkdf2Sync(password,Buffer.from(salt,'hex'),100000,32,'sha256').toString('hex'),new Date().toISOString());
+const login=async fullName=>({cookie:(await request('auth',{action:'login',fullName,password})).cookies});
+const boss=await login('Тест Руководитель');
+assert.equal((await api('auth',undefined,boss)).account.role,'manager');
+const pack=(action,body={},status=200)=>api('packing',{action,...body},boss,status);
+const start=async (workDate=day)=>(await pack('start',{workDate,operator:'Тест'})).shiftId;
+const loadItems=(shiftId,filename,items,status=200)=>pack('import',{shiftId,filename,items},status);
+const item=(shipment,sku='A-1',expected=1)=>({supply:'WB-GI-100',shipment,sku,expected,barcode:'101001',name:'Плакат'});
+const state=()=>api('packing');
+const scan=(shiftId,barcode,status=200)=>pack('scan',{shiftId,barcode},status);
+const stats=()=>api('packing?section=statistics&from='+day+'&to='+day,undefined,boss);
+const manage=(action,body={})=>api('scanners/manage',{action,...body},boss);
+const ok=text=>console.log('OK',text);
+const note=text=>console.log('ФАКТ',text);
+// Из клиентского пакета берём библиотеку чтения таблиц и парсеры v100.
+// Для PDF проверяется распознавание уже извлечённых текстовых блоков с координатами.
+const client=read('client/_next/static/chunks/v100-page-center64-80aca3e0.js');
+const part=(start,end)=>{
+  const i=client.indexOf(start),j=client.indexOf(end,i);
+  assert.ok(i>=0&&j>i,'Не найдена часть сборки '+start);
+  return client.slice(i,j);
+};
+const parsers=createContext({ArrayBuffer,Uint8Array,TextDecoder,console});
+runInContext('var '+part('o={};o.version=',';o.version;var Mm=')+';'+part('var UD={shift:null',',qD=e=>')+';'+
+  part('function rO(e,t)','async function iO(')+part('function CD(e){return e.items','async function TD('),parsers);
+const example='\ufeffПоставка;Стикер;Артикул продавца;Артикул WB\nWB-GI-100;00010002;0004;987601\n';
+for(const sep of [';','\t']){
+  const items=parsers.rO(new TextEncoder().encode(example.replaceAll(';',sep)).buffer,sep===';'?'X.csv':'X.tsv');
+  assert.equal(items[0].shipment,'00010002');
+  assert.equal(items[0].sku,'0004');
+  assert.equal(items[0].expected,1);
+}
+const textAt=(str,x,y)=>({str,transform:[1,0,0,1,x,y]});
+const blocks=[textAt('Лист подбора WB-GI-100',10,500),textAt('Количество товаров: 1',10,470),
+  textAt('№ задания',10,450),textAt('Наименование',100,450),textAt('Артикул продавца',300,450),textAt('Стикер',400,450),
+  textAt('10000000',10,420),textAt('Плакат',100,420),textAt('А-1',300,420),textAt('1234',400,420),textAt('5678',440,420)];
+const pdf=parsers.wD([{items:blocks}],'Лист.pdf');
+assert.equal(pdf[0].shipment,'12345678');
+assert.equal(pdf[0].barcode,'');
+blocks[1].str='Количество товаров: 2';
+assert.throws(()=>parsers.wD([{items:blocks}],'Лист.pdf'),/Проверьте файл/);
+ok('CSV и TSV с нулями, текстовые блоки листа WB, контроль числа товаров в PDF.');
+const serverVersion=(await api('program-version')).version;
+assert.ok(Number.isInteger(serverVersion)&&serverVersion>=101);
+for(const endpoint of ['/install','/?work=1','/']){
+  const res=await app.fetch(new Request('http://work.test'+endpoint),env,{});
+  assert.equal(res.status,200);
+  const html=await res.text();
+  if(endpoint==='/')assert.ok(html.includes('href="/install"'));
+  else {
+    assert.ok(html.includes('/downloads/Kontur-Workplace-'+serverVersion+'.exe'));
+    assert.ok(!html.includes('github.com'));
+  }
+}
+console.log('OK Ссылка на рабочее место ведёт на текущую версию с локального сервера.');
+await api('backup',undefined,boss,410);
+await api('product-photo',undefined,boss,410);
+await api('auth',{action:'create_user',role:'barcode_manager',fullName:'Тест Менеджер',password},boss);
+const manager=await login('Тест Менеджер');
+const userId=(await api('auth',{action:'create_user',role:'employee',fullName:'Тест Сборщик',department:'Ткань'},boss)).users.find(u=>u.role==='employee').id;
+await api('auth',{action:'login',fullName:'Тест Сборщик',password},{},403);
+await api('packing',{action:'start',workDate:day,operator:'Тест'},manager,403);
+ok('Вход руководителя и менеджера ШК. Разделение прав. Экспорт базы и фото выключены.');
+const device=randomBytes(16).toString('hex');
+await api('kontur-chat',{action:'send',device,author:'Сборщик',text:'Тест'});
+const thread=(await api('kontur-chat',undefined,boss)).threads[0].thread;
+await api('kontur-chat',{action:'reply',thread,text:'Принято'},boss);
+assert.equal((await api('kontur-chat?device='+device)).unseen,1);
+const {ticket}=await api('folder-import/grant',{path:'C:/Mock'},manager);
+assert.equal((await api('folder-import/verify',{ticket})).path,'C:/Mock');
+await api('folder-import/verify',{ticket},{},403);
+ok('Сообщение и ответ руководителя. Одноразовое разрешение импорта без чтения файлов.');
+const first=await start();
+await loadItems(first,'Заказы.xlsx',[item('10000001'),item('10000002'),item('10000003')]);
+await loadItems(first,'Заказы.xlsx',[item('10000004')],400);
+await loadItems(first,'Дубль.xlsx',[item('10000001')],400);
+await loadItems(first,'Дубль.xlsx',[item('10000005'),item('10000005')],400);
+await pack('move_supply',{shiftId:first,supply:'WB-GI-100',department:'Акрил'});
+ok('Импорт, дубли имён и стикеров, перенос поставки.');
+const card=await manage('card',{userId});
+const station=await manage('create_station',{name:'Учебный ПК'});
+const headers={authorization:'Bearer '+station.token};
+const runId=randomUUID(),deviceKey=randomBytes(32).toString('hex');
+await api('scanners/begin',{runId},headers);
+const event=(code,eventId=randomUUID())=>api('scanners/event',{code,runId,deviceKey,eventId},headers);
+assert.equal((await event('10000001')).status,'unbound');
+assert.equal((await event(card.code)).status,'bound');
+const eid=randomUUID(),one=await event('10000001',eid);
+assert.equal(one.status,'packed');
+assert.equal((await event('10000001',eid)).scanId,one.scanId);
+const duplicate=await event('10000001');
+assert.equal(duplicate.status,'review');
+assert.equal((await event('101001')).status,'review');
+await pack('resolve',{shiftId:first,scanId:duplicate.scanId});
+assert.equal((await state()).items[0].packed,1);
+assert.equal((await stats()).employees[0].department,'Акрил');
+assert.equal((await api('packing?section=defect_check&sticker=10000001',undefined,boss)).rows[0].actor_name,'Тест Сборщик');
+ok('Привязка QR, повтор события, дубль стикера, артикул вместо стикера, проверка, поиск и отдел товара.');
+await api('bonus-rate',{rate:2.5},boss);
+assert.equal((await api('bonus-rate',undefined,boss)).rate,2.5);
+assert.equal((await stats()).employees[0].name,'Тест Сборщик');
+await api('bonus-rate',undefined,{},403);
+await api('packing?section=statistics',undefined,{},403);
+await api('packing?section=history',undefined,{},403);
+await api('kontur-people',undefined,{},403);
+assert.equal((await state()).scans[0].actor_name,undefined);
+assert.equal((await stats()).employees[0].bonus_cents,250);
+ok('Персональные данные и ставка закрыты для анонимного просмотра.');
+await pack('close',{shiftId:first});
+assert.equal((await state()).debtCount,2);
+await api('bonus-rate',{rate:5},boss);assert.equal((await stats()).employees[0].bonus_cents,250);
+ok('Закрытая смена сохраняет ставку.');
+const second=await start();
+const memory=await loadItems(second,'Заказы (1).xlsx',[item('10000003'),{...item('10000004','X'),name:''}]);
+assert.equal(memory.unassigned,0);
+assert.ok((await state()).items.every(x=>x.department==='Акрил'));
+const debt=await event('10000002');
+assert.equal(debt.status,'packed_debt');
+assert.equal((await api('kontur-board')).totals.packed,0);
+await pack('undo',{shiftId:second,scanId:debt.scanId});
+assert.equal((await state()).debtCount,2);
+ok('Память артикула и имени файла, долг вне плана, отмена с возвратом долга.');
+await pack('close',{shiftId:second});
+const third=await start();
+const before=(await state()).debtCount;
+const repeated=await event('10000003');
+const after=(await state()).debtCount;
+assert.equal(after,before);
+assert.equal(repeated.status,'review');
+const target=db.prepare('SELECT id FROM items WHERE shipment=? ORDER BY id LIMIT 1').get('10000003').id;
+const approved=await pack('scan',{shiftId:third,barcode:'10000003',debtItemId:target});
+assert.equal(approved.debtClosed,1);
+assert.equal((await state()).debtCount,before-1);
+ok('При двух старых долгах нужен выбор строки. Зачтён один после выбора.');
+await loadItems(third,'План.xlsx',[item('10000002'),item('10000006'),item('10000007')]);
+const both=await event('10000002');
+note('Стикер из плана и долга. Статус '+both.status+', погашено '+both.debtClosed+', зачтено в план '+(await api('kontur-board')).totals.packed+'.');
+assert.equal(both.debtClosed,0);assert.equal(both.status,'packed');
+const priorDeletion=(await state()).debtCount;
+await scan(third,'10000006');
+await api('packing',{action:'delete_supply',shiftId:third,supply:'WB-GI-100'},manager,409);
+assert.equal((await state()).debtCount,priorDeletion);ok('Удаление начатой поставки запрещено.');
+await loadItems(third,'Сбой.xlsx',[item('10000008')]);
+simulateFailure=true;
+await scan(third,'10000008',503);
+const snapshot=await state();
+assert.equal(snapshot.items.find(i=>i.shipment==='10000008').packed,0);
+assert.equal((await scan(third,'10000008')).status,'packed');
+db.exec("CREATE TRIGGER test_fail AFTER UPDATE OF packed ON items WHEN NEW.shipment='10000007' BEGIN SELECT RAISE(ABORT,'test-injected-failure'); END;");
+await scan(third,'10000007',503);
+assert.equal((await state()).scans.filter(x=>x.shipment==='10000007').length,0);
+db.exec('DROP TRIGGER test_fail');
+ok('Сбой записи журнала или счётчика полностью откатывает операцию.');
+await pack('close',{shiftId:third});
+const yesterday=new Date(Date.parse(day+'T00:00:00Z')-86400000).toISOString().slice(0,10);
+const past=await start(yesterday);
+const today=(await state()).shift;
+assert.ok(today.id!==past && today.work_date===day && today.status==='open');
+await pack('close',{shiftId:today.id});
+await pack('reopen',{shiftId:past});
+assert.equal((await state()).shift.id,past);
+assert.ok((await event('unknown')).error);
+await pack('close',{shiftId:past});
+await start();ok('Переоткрытая вчерашняя смена не закрывается от чтения и защищена от сканера.');
+const active=(await state()).shift.id;
+await loadItems(active,'Большой.xlsx',Array.from({length:5000},(_,i)=>item(String(70000000+i),'ART-'+i)));
+fullResponses=[];
+const result=await event('70000001');
+assert.equal(result.status,'packed');
+assert.equal(fullResponses.length,0);ok('5000 позиций. Внутренний GET смены при сканировании отсутствует.');
+await manage('revoke_card',{userId});
+assert.equal((await event('70000002')).status,'unbound');
+ok('После отзыва карточки сканер не засчитывает товар.');
+await pack('close',{shiftId:active});
+const parallel=await start();
+await loadItems(parallel,'Параллельная работа.xlsx',[item('90000001'),item('90000002','x',2)]);
+const double=[()=>scan(parallel,'90000001'),()=>scan(parallel,'90000001')];
+await double[0]();await double[1]();
+const pair=(await state()).scans.map(x=>x.status).sort();
+assert.equal(pair.join(','),'packed,review');
+ok('При двух запросах на последнюю единицу через один стикер засчитывается только один.');
+const firstOfTwo=await scan(parallel,'90000002');
+await scan(parallel,'90000002');
+await pack('undo',{shiftId:parallel,scanId:firstOfTwo.scanId});
+await pack('undo',{shiftId:parallel,scanId:firstOfTwo.scanId},409);
+const parallelState=await state();
+assert.equal(parallelState.items.find(x=>x.shipment==='90000002').packed,1);ok('Повторная отмена безопасна.');
+await interleave('SELECT shipment FROM items WHERE shift_id = ?',()=>loadItems(parallel,'А.xlsx',[item('90000003')],409),()=>loadItems(parallel,'Б.xlsx',[item('90000003')]));
+assert.equal((await state()).items.filter(x=>x.shipment==='90000003').length,1);ok('Параллельный импорт отклоняет повтор целиком.');
+await pack('close',{shiftId:parallel});
+await interleave("SELECT id FROM shifts WHERE status = 'open' LIMIT 1",()=>pack("start",{workDate:day,operator:"Тест"},409),()=>start());
+assert.equal(db.prepare("SELECT COUNT(*) AS n FROM shifts WHERE status='open'").get().n,1);ok('Вторая смена не открывается.');
+assert.equal(db.prepare('PRAGMA foreign_key_check').all().length,0);
+db.close();
+
