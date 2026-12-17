@@ -15,6 +15,11 @@ $dist=Join-Path $root "dist\$exe"
 if($version -ne $meta.version -or $version -ne [int](Get-Content (Join-Path $work 'version.txt'))){throw 'Version mismatch'}
 if((Get-FileHash $embedded).Hash -ne $meta.sha256 -or (Get-FileHash $dist).Hash -ne $meta.sha256 -or (Get-Item $embedded).Length -ne $meta.bytes){throw 'Workplace hash mismatch'}
 $client=[Reflection.Assembly]::Load([IO.File]::ReadAllBytes($dist))
+$relative=$client.GetType("ScannerModule").GetMethod("SheetPath")
+foreach($folder in 'C:\Test\Root','\\sklad\exchange\Root\'){
+   $full=$folder.TrimEnd('\')+'\Print\one.xlsx'
+   if($relative.Invoke($null,@($folder,$full)) -cne 'Root/Print/one.xlsx'){throw 'Incorrect workshop path'}
+}
 $server=$client.GetType("PackingServer")
 $normalize=$server.GetMethod('Origin')
 foreach($inputName in 'SKLAD',' sklad ','sklad:8787','http://SKLAD:8787/'){

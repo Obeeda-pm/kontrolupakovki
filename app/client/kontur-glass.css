@@ -105,6 +105,12 @@ html.kg select{background-color:#1a2f48!important;color:#eef3f8!important}
 /* ===== Контур v93 (обе темы): крупный результат скана, пустой день, текст статистики, табло, телефон ===== */
 #kp-scan{position:fixed;left:50%;top:50%;z-index:9998;width:min(860px,92vw);display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:28px;padding:30px 36px;border-radius:28px;color:#fff;pointer-events:none;opacity:0;transform:translate(-50%,-46%) scale(.94);transition:opacity .22s ease,transform .3s cubic-bezier(.2,.8,.2,1);box-shadow:0 30px 90px rgba(0,0,0,.45);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px)}
 #kp-scan.kp-show{opacity:1;transform:translate(-50%,-50%) scale(1)}
+#kp-scan.kp-show a{display:inline-block;pointer-events:auto;color:#fff;font-size:clamp(18px,2.4vw,32px);line-height:1.28;font-weight:750;margin-top:8px;overflow-wrap:anywhere;text-decoration:underline;text-underline-offset:4px}
+#kp-scan.kp-show a:is(:hover,:focus-visible){color:#fff0b5}
+html body .center-app a.wb-article-link{color:#155981!important;white-space:normal;overflow-wrap:anywhere;text-decoration:underline;text-underline-offset:3px}
+html.kg body .center-app a.wb-article-link{color:#9edbff!important}
+html body .center-app a.wb-article-link:is(:hover,:focus-visible){color:#ce5007!important}
+html.kg body .center-app a.wb-article-link:is(:hover,:focus-visible){color:#ffb56e!important}
 #kp-scan.kp-scan-ok{background:linear-gradient(135deg,rgba(32,140,86,.96),rgba(22,108,66,.96))}
 #kp-scan.kp-scan-info{background:linear-gradient(135deg,rgba(40,98,180,.96),rgba(28,72,140,.96))}
 #kp-scan.kp-scan-warn{background:linear-gradient(135deg,rgba(214,128,20,.97),rgba(176,96,10,.97))}

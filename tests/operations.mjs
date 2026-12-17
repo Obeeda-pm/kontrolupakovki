@@ -1,14 +1,16 @@
 // Запуск с Node.js 24: node --experimental-vm-modules tests/operations.mjs
 // Изолированная проверка архивной сборки. Все данные живут только в SQLite :memory:.
 import {readFileSync, readdirSync} from 'node:fs';
-import {resolve, dirname, sep} from 'node:path';
+import {resolve, dirname, sep, basename} from 'node:path';
 import {DatabaseSync} from 'node:sqlite';
 import {randomUUID, pbkdf2Sync, randomBytes} from 'node:crypto';
 import {createContext, SourceTextModule, SyntheticModule, runInContext} from 'node:vm';
 import * as hooks from 'node:async_hooks';
 import assert from 'node:assert/strict';
-import {readPickingSheets} from '../app/client/picking-sheets-102.js';
-import {selectedSheets} from '../app/client/folder-import-11111.js';
+import {readPickingSheets} from '../app/client/picking-sheets-11113.js';
+import {selectedSheets,workshops,activeDepartments} from '../app/client/workshops-11113.js';
+import {folderPath,uploadSheets} from '../app/client/folder-import-11113.js';
+import {wbSearch,scanParts} from '../app/client/wb-links-11113.js';
 
 const root=resolve(import.meta.dirname,'../app');
 const read=file=>readFileSync(resolve(root,file),'utf8');
@@ -134,7 +136,7 @@ const ok=text=>console.log('OK',text);
 const note=text=>console.log('ФАКТ',text);
 // Из клиентского пакета берём библиотеку чтения таблиц и парсеры v100.
 // Для PDF проверяется распознавание уже извлечённых текстовых блоков с координатами.
-const client=read('client/_next/static/chunks/v11112-page-center64-80aca3e0.js');
+const client=read('client/_next/static/chunks/v11113-page-center64-80aca3e0.js');
 const part=(start,end)=>{
   const i=client.indexOf(start),j=client.indexOf(end,i);
   assert.ok(i>=0&&j>i,'Не найдена часть сборки '+start);
@@ -182,6 +184,19 @@ const selection=['WB/2.XLSX','WB/1.csv','WB/sub/3.pdf','WB/~$2.xlsx','WB/invoice
 assert.deepEqual(selectedSheets(selection,false).map(f=>f.name).sort(),['1.csv','2.XLSX','loose.tsv']);
 assert.deepEqual(selectedSheets(selection,true).map(f=>f.name).sort(),['1.csv','2.XLSX','3.pdf','loose.tsv']);
 ok('Выбор папки без модуля, фильтр форматов, подпапок и временных файлов Excel.');
+assert.equal(folderPath('"\\\\server\\ВБ\\шк"'),'\\\\server\\ВБ\\шк');
+assert.equal(folderPath('file://server/share/%D0%A8%D0%9A'),'\\\\server\\share\\ШК');
+assert.equal(folderPath('file:///C:/Test%20Folder'),'C:\\Test Folder');
+const sku='А_12 + 5/Б?%&=#7';
+for(const status of ['Упаковано','Долг закрыт']){
+  const parsed=scanParts(status+' · ДТФ печать · '+sku+' · 00008888');
+  assert.deepEqual(parsed,{status,sku,department:'ДТФ печать',sticker:'00008888'});
+  const link=new URL(wbSearch(parsed.sku));
+  assert.equal(link.origin+link.pathname,'https://www.wildberries.ru/catalog/0/search.aspx');
+  assert.deepEqual([...link.searchParams],[['search',sku]]);
+}
+assert.equal(scanParts('На проверку: ошибка'),null);
+ok('В поиск WB передаётся полный артикул продавца, включая кириллицу и спецсимволы.');
 const {version:serverVersion,displayVersion}=await api('program-version');
 assert.ok(Number.isInteger(serverVersion)&&serverVersion>=101);
 assert.match(displayVersion,/^\d+\.\d+\.\d+:\d+$/);
@@ -423,19 +438,59 @@ assert.equal((await current()).work_date,day);
 assert.equal((await state()).items[0].shipment,'90000004');
 assert.equal(hasOpen(),1);ok('Одновременное открытие одной подготовки даёт одну смену.');
 await pack('close',{shiftId:next});
+const treeId=await prepare();
+const fileAt=(webkitRelativePath,source)=>({name:webkitRelativePath.split('/').pop(),webkitRelativePath,
+  arrayBuffer:()=>new TextEncoder().encode(source).buffer});
+const treeFiles=workshops.map((name,i)=>fileAt('шк/'+name.toUpperCase()+'/Лист.csv',
+  'Поставка;Стикер;Артикул продавца;Отдел\nWB-GI-20'+i+';8877000'+i+';A-1;Ткань\n'));
+treeFiles.push(...['сводка.xls','списано.txt','consolidate_fast.ps1','Архив/Копия.xlsx','Архив/Полиграфия/Старый.xlsx','Полиграфия/~$Лист.xlsx'].map(name=>fileAt('шк/'+name,'')));
+const treeSheets=selectedSheets(treeFiles);
+assert.equal(treeSheets.length,8);
+assert.equal(selectedSheets([fileAt('ШК/УФ-печать/вторая/Лист.xls','')])[0].filename,'УФ печать/вторая/Лист.xls');
+assert.equal(selectedSheets([fileAt('Один лист.xls','')],true,'Баннеры')[0].department,'Баннеры');
+const sendSheets=async(shiftId,files)=>uploadSheets(files,{shiftId,imports:(await api('packing',undefined,manager)).imports,
+  save:data=>api('packing',data,manager),readTable:parsers.rO,progress:()=>{},first:()=>{}});
+assert.equal((await sendSheets(treeId,treeSheets.slice(0,4))).counts.size,4);
+await start(treeId);
+const topUp=await sendSheets(treeId,treeSheets);
+assert.equal(topUp.errors.length,0);
+assert.equal(topUp.counts.size,4);
+const treeState=await state();
+assert.equal(treeState.items.length,workshops.length);
+assert.deepEqual(activeDepartments(treeState.items),workshops);
+assert.equal((await api('kontur-board')).departments.length,workshops.length);
+for(const [i,name] of workshops.entries()){
+  const entry=treeState.items.find(x=>x.shipment==='8877000'+i);
+  assert.equal(entry.department,name);
+  assert.equal(entry.source_filename,name+'/Лист.csv');
+  assert.equal((await scan(treeId,entry.shipment)).item.department,name);
+}
+assert.equal((await sendSheets(treeId,treeSheets)).counts.size,0);
+assert.equal(db.prepare("SELECT department FROM sku_departments WHERE sku='A-1'").get().department,'Акрил');
+await pack('import',{shiftId:treeId,filename:'Новый.csv',department:'Неизвестный',items:[item('00000000')]},400);
+await pack('import',{shiftId:treeId,filename:'Дубль.csv',department:'УФ печать',items:[item('88770000')]},400);
+await pack('close',{shiftId:treeId});
+ok('Восемь цехов из одной папки, одинаковые имена и артикулы, догрузка, повтор и сканы. Память назначений не изменена.');
 // Optional read-only check of a real folder. Nothing from it is written to disk.
 if(process.env.KONTUR_TEST_SHEETS){
-  const folder=process.env.KONTUR_TEST_SHEETS,files=readdirSync(folder).filter(n=>/\.xlsx$/i.test(n)&&!n.startsWith('~$'));
+  const folder=process.env.KONTUR_TEST_SHEETS;
+  const files=selectedSheets(readdirSync(folder,{recursive:true}).filter(n=>/\.xlsx$/i.test(n)).map(path=>({
+    name:basename(path),webkitRelativePath:basename(folder)+'/'+path,arrayBuffer:()=>{
+      const data=readFileSync(resolve(folder,path));
+      return data.buffer.slice(data.byteOffset,data.byteOffset+data.byteLength);
+    }
+  })));
   const shiftId=await prepare();
-  for(const filename of files){
-    const data=readFileSync(resolve(folder,filename));
-    const items=parsers.rO(data.buffer.slice(data.byteOffset,data.byteOffset+data.byteLength),filename);
-    await loadItems(shiftId,filename,items);
-  }
+  const result=await sendSheets(shiftId,files);
+  console.log('Загрузка по цехам',Object.fromEntries(result.counts));
+  assert.deepEqual(result.errors,[]);
+  assert.equal((await sendSheets(shiftId,files)).counts.size,0);
   await start(shiftId);
   const {items,imports}=await state();
   assert.equal(imports.length,files.length);
   assert.equal(new Set(items.map(i=>i.shipment)).size,items.length);
+  const assigned=new Map(files.map(f=>[f.filename,f.department]));
+  for(const entry of items)if(assigned.get(entry.source_filename))assert.equal(entry.department,assigned.get(entry.source_filename));
   assert.ok(items.length>0&&items.every(i=>i.shipment&&!/\s/.test(i.shipment)&&i.sku&&i.supply));
   assert.equal((await scan(shiftId,items[0].shipment)).status,'packed');
   ok(files.length+' XLSX, '+items.length+' уникальных стикеров, '+new Set(items.map(i=>i.supply)).size+' поставок. Проверено сканирование.');

@@ -125,7 +125,7 @@ footer .lbl{font-size:1.7vh;color:rgba(232,238,245,.55);white-space:nowrap}
 </div>
 <div id="err">Нет связи с сервером — показаны последние данные</div>
 <script>
-const COLORS={'Полиграфия':'#4f8df5','Акрил':'#a77bf3','Ткань':'#2ec4b6','Баннеры':'#ee7c24','Стенды':'#4fbf6f','Без отдела':'#9aa4ae'};
+const COLORS={'ДТФ печать':'#e56f8b','Интерьерная печать':'#37a2bf','Латексная печать':'#88ad39','Сублимационная печать':'#2ec4b6','Сувенирная печать':'#a77bf3','УФ печать':'#db9e37','Широкоформатная печать':'#ee7c24','Полиграфия':'#4f8df5','Акрил':'#a77bf3','Ткань':'#2ec4b6','Баннеры':'#ee7c24','Стенды':'#4fbf6f','Без отдела':'#9aa4ae'};
 const AVA=['#ee7c24','#4f8df5','#2ec4b6','#a77bf3','#4fbf6f','#e86a8a','#f2a93b','#5aa9e6','#c77dff','#3fbf9f'];function ini(n){const p=String(n||'').trim().split(/\s+/).filter(Boolean);return ((p[0]||'?')[0]+(p[1]?p[1][0]:'')).toUpperCase()}function avc(n){let h=0;const s=String(n||'');for(let i=0;i<s.length;i++)h=(h*31+s.charCodeAt(i))>>>0;return AVA[h%AVA.length]}
 const $=id=>document.getElementById(id),esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const num=n=>Number(n||0).toLocaleString('ru-RU'),TZ='Europe/Moscow';

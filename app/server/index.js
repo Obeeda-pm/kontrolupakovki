@@ -6,13 +6,13 @@ import {chatFetch} from './kontur-chat.mjs';
 import {boardFetch,boardHtml} from './kontur-board.mjs';
 // Номер версии на сайте: увеличивать при каждом изменении программы.
 import {workplaceHtml} from './workplace.mjs';
-const KONTUR_VERSION=11112;
-const KONTUR_RELEASE='0.1.2';
+const KONTUR_VERSION=11113;
+const KONTUR_RELEASE='0.1.3';
 const KONTUR_LABEL=KONTUR_RELEASE+':'+KONTUR_VERSION;
 import { welcomeHtml } from './welcome.mjs';
 import packing from './packing-original.js';
 import { scannerFetch,publicPackingRead } from './employee-scanners.mjs';
-const themeHtml=response=>{const headers=new Headers(response.headers);headers.set('Cache-Control','no-store, max-age=0');response=new Response(response.body,{status:response.status,headers});return new HTMLRewriter().on('head',{element(el){el.append('<script>try{if(localStorage.getItem("kontur-theme")!=="light")document.documentElement.classList.add("kg")}catch(e){document.documentElement.classList.add("kg")}</script><link rel="stylesheet" href="/center-ui74.css?v='+KONTUR_VERSION+'"><link rel="stylesheet" href="/kontur-glass.css?v='+KONTUR_VERSION+'"><script src="/kontur-bonus.js?v='+KONTUR_LABEL+'"></script>',{html:true});}}).transform(response);};
+const themeHtml=response=>{const headers=new Headers(response.headers);headers.set('Cache-Control','no-store, max-age=0');response=new Response(response.body,{status:response.status,headers});return new HTMLRewriter().on('head',{element(el){el.append('<script>try{if(localStorage.getItem("kontur-theme")!=="light")document.documentElement.classList.add("kg")}catch(e){document.documentElement.classList.add("kg")}</script><link rel="stylesheet" href="/center-ui74.css?v='+KONTUR_VERSION+'"><link rel="stylesheet" href="/kontur-glass.css?v='+KONTUR_VERSION+'"><script type="module" src="/kontur-bonus.js?v='+KONTUR_LABEL+'"></script>',{html:true});}}).transform(response);};
 export default {
   async fetch(request, env, ctx) {
     const url=new URL(request.url),path=url.pathname;

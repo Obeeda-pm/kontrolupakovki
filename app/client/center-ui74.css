@@ -167,6 +167,20 @@ body .center-app .shift-strip[data-kp-up] .shift-actions{gap:10px;flex:none!impo
 body .center-app .shift-strip[data-kp-up] .history-select{height:34px!important;border:1px solid #e3e8ee!important;background:#fff!important;border-radius:9px!important;font-weight:700}
 
 .folder72 .folder-actions{display:flex;flex-wrap:wrap;gap:12px}
+body .import-dialog{max-height:92dvh;overflow-y:auto;overscroll-behavior:contain}
+body .folder72 .workshop-hint{font-size:14px;font-weight:600;line-height:1.5;color:inherit;margin:0}
+.folder72 .folder-path select{padding:9px 10px;color:inherit;background:transparent;border:1px solid #819ab679;border-radius:8px;width:100%}
+html.kg .folder72 select option{background:#1b3249}
+.folder72 .workshop-counts{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:5px 16px;font-size:13px;border-top:1px solid #8296b54d;padding-top:10px}
+.folder72 .workshop-counts strong{grid-column:1/-1}
+.folder72 .workshop-counts div{display:flex;gap:8px;justify-content:space-between}
+body .import-dialog .import-error{max-height:170px;overflow-y:auto;overflow-wrap:anywhere}
+html body .center-app .department-strip strong{white-space:normal;overflow-wrap:normal}
+@media(min-width:1000px){
+  html body .center-app .department-strip button{flex:1 0 215px!important}
+  html body .center-app .department-strip:has(>button:nth-child(6):last-child) button{flex-basis:30%!important}
+  html body .center-app .department-strip:has(>button:nth-child(7)) button{flex-basis:23%!important}
+}
 .folder72 input[hidden]{display:none!important}
 .folder72 .folder-path{border-top:1px solid #8296b54d;padding-top:12px;font-size:13px}
 .folder72 .folder-path summary{font-weight:600;cursor:pointer}

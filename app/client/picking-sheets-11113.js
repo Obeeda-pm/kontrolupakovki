@@ -6,7 +6,7 @@ const aliases = {
   sku: ['артикулпродавца','артикулпоставщика','vendorcode'],
   barcode: ['артикулwildberries','артикулвб','артикулwb','wbarticle','баркод','штрихкод','barcode'],
   expected: ['количество','колво','кол','qty','quantity','шт'],
-  department: ['отдел','участок','department'],
+  department: ['цех','отдел','участок','department'],
   name: ['наименование','название','товар','наименованиетовара','name']
 };
 const cell = value => String(value ?? '').trim();

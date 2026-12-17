@@ -4,9 +4,10 @@
    Строится из тех же данных, что загрузила вкладка (тот же период): одна строка на человека,
    отделы — метками, премия — последней колонкой. Дни и роль — с /api/kontur-people, ставка — с /api/bonus-rate.
    Исходная таблица скрывается, только когда новая отрисовалась; при любой ошибке остаётся исходная. */
+import {wbSearch,scanParts} from './wb-links-11113.js';
 (function () {
   if (window.__konturBonus) return; window.__konturBonus = true;
-  var version = (function () { try { return new URL(document.currentScript.src).searchParams.get('v'); } catch (e) { return null; } })();
+  var version = new URL(import.meta.url).searchParams.get('v');
   var stats = null, rate = null, role = null, saving = false, message = '';
   var people = {key: '', data: null, loading: false};
   var origFetch = window.fetch.bind(window);
@@ -164,7 +165,7 @@
   var roleLabel = {manager: 'Руководитель', barcode_manager: 'Менеджер ШК'};
 
   /* v95: цвета отделов, кольцевая диаграмма долей, медали */
-  var KD = {'Полиграфия': '#4f8df5', 'Акрил': '#a77bf3', 'Ткань': '#2ec4b6', 'Баннеры': '#ee7c24', 'Стенды': '#4fbf6f', 'Без отдела': '#9aa4ae'};
+  var KD = {'ДТФ печать':'#e56f8b','Интерьерная печать':'#37a2bf','Латексная печать':'#88ad39','Сублимационная печать':'#2ec4b6','Сувенирная печать':'#a77bf3','УФ печать':'#db9e37','Широкоформатная печать':'#ee7c24','Полиграфия': '#4f8df5', 'Акрил': '#a77bf3', 'Ткань': '#2ec4b6', 'Баннеры': '#ee7c24', 'Стенды': '#4fbf6f', 'Без отдела': '#9aa4ae'};
   var PAL = ['#ee7c24', '#4f8df5', '#2ec4b6', '#a77bf3', '#4fbf6f', '#f2c14e', '#e86a8a', '#7aa6c2'];
   function donut(list, total) {
     var NS = 'http://www.w3.org/2000/svg', R = 54, C = 2 * Math.PI * R, top = list.slice(0, 7), rest = list.slice(7).reduce(function (s, r) { return s + r.items; }, 0);
@@ -577,9 +578,19 @@
     scanBox.className = 'kp-scan-' + kind;
     scanBox.innerHTML = '<i>' + icon + '</i><div class="kp-scan-txt"><b>' + escHtml(title) + '</b>' + (o.note ? '<span>' + escHtml(o.note) + '</span>' : '') +
       '<em>' + escHtml([o.employee, o.scanner].filter(Boolean).join(' · ')) + '</em></div>' + (o.digits ? '<strong>' + escHtml(o.digits) + '</strong>' : '<strong class="kp-scan-wait"></strong>');
+    if(o.sku){
+      var link=document.createElement('a');
+      link.href=wbSearch(o.sku);link.target='_blank';link.rel='noopener noreferrer';
+      link.textContent=o.sku;link.title='Найти на Wildberries';
+      scanBox.querySelector('b').after(link);
+    }
     scanBox.classList.remove('kp-show'); void scanBox.offsetWidth; scanBox.classList.add('kp-show');
     lastScanShown = Date.now(); scanBox.__o = o;
-    clearTimeout(scanTimer); scanTimer = setTimeout(function () { scanBox.classList.remove('kp-show'); }, kind === 'ok' || kind === 'info' ? 1900 : 3800);
+    clearTimeout(scanTimer); scanTimer = setTimeout(function hide() {
+      if(Date.now()-lastScanShown<5500&&scanBox.querySelector('a:hover')){scanTimer=setTimeout(hide,300);return}
+      scanBox.classList.remove('kp-show');scanBox.inert=true;
+    }, kind === 'ok' || kind === 'info' ? 1900 : 3800);
+    scanBox.inert=false;
   }
   function scanDigits(digits) {
     if (!scanBox || Date.now() - lastScanShown > 6000 || !digits) return;
@@ -599,7 +610,10 @@
     else if (kind === 'info') { title = 'Сканер назначен'; note = label.replace(/^Назначен:\s*/, ''); }
     else if (kind === 'warn') { title = 'На проверку'; note = friendly(label.replace(/^На проверку:\s*/, ''), ''); }
     else { title = 'Не засчитано'; note = friendly(label, ''); }
-    showScan({kind: kind, title: title, note: note, employee: row[2] && row[2] !== '—' ? row[2] : '', scanner: row[1] || ''});
+    var item=scanParts(label);
+    showScan({kind:kind,title:item?item.status:title,sku:item?.sku,
+      note:item?item.department+' · '+item.sticker:note,digits:item?.sticker.slice(-4),
+      employee:row[2] && row[2] !== '—' ? row[2] : '',scanner:row[1]||''});
     (label === 'Долг закрыт' ? SOUNDS.debt : SOUNDS[kind] || SOUNDS.bad)();
   });
   /* v99 · 3. Только что упакованная строка подсвечивается зелёным на 2 секунды */
@@ -672,7 +686,7 @@
         p.then(function (r) { return r.clone().json(); }).then(function (res) {
           var kind = res.error ? 'bad' : scanKind('', res.status);
           showScan({kind: kind, title: res.error ? 'Не засчитано' : res.status === 'packed_debt' ? 'Долг закрыт' : res.status === 'packed' ? 'Упаковано' : 'На проверку',
-            note: res.error || (res.status === 'packed' ? (res.item && res.item.name) || '' : res.note || ''), digits: String((res.item && res.item.shipment) || code).slice(-4)});
+            sku:res.item?.sku,note: res.error || (res.status === 'packed' ? (res.item && res.item.name) || '' : res.note || ''), digits: String((res.item && res.item.shipment) || code).slice(-4)});
         }).catch(function () {});
       } else if (u.indexOf('/api/packing') !== -1 && m === 'GET' && u.indexOf('section=') === -1) {
         p.then(function (r) { return r.ok ? r.clone().json() : null; }).then(onPacking).catch(function () {});
