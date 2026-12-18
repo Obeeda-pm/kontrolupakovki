@@ -15,6 +15,21 @@ $dist=Join-Path $root "dist\$exe"
 if($version -ne $meta.version -or $version -ne [int](Get-Content (Join-Path $work 'version.txt'))){throw 'Version mismatch'}
 if((Get-FileHash $embedded).Hash -ne $meta.sha256 -or (Get-FileHash $dist).Hash -ne $meta.sha256 -or (Get-Item $embedded).Length -ne $meta.bytes){throw 'Workplace hash mismatch'}
 $client=[Reflection.Assembly]::Load([IO.File]::ReadAllBytes($dist))
+$module=$client.GetType("ScannerModule")
+$confirm=$module.GetMethod('ConfirmedProduct',[Reflection.BindingFlags]'NonPublic,Static')
+foreach($state in 'packed','packed_debt','review','resolved','undone','unbound','unknown',''){
+    $result=[Collections.Generic.Dictionary[string,object]]::new()
+    $result['status']=$state
+    if($state -eq 'unbound'){
+        if($confirm.Invoke($null,@($result,'000123'))){throw 'Ambiguous reply discarded'}
+        $result['error']='QR required'
+    }
+    if($confirm.Invoke($null,@($result,'000123')) -ne ($state -notin 'unknown','')){throw "Incorrect outbox decision: $state"}
+    if($state -in 'unbound','resolved','undone' -and !$result['error'].Contains('000123')){throw 'Missing rejected sticker'}
+}
+$focus=$module.GetMethod('ForegroundMatches')
+if(!$focus.Invoke($null,@('Test window','chrome','Test')) -or $focus.Invoke($null,@('Other tab','chrome','Test')) -or $focus.Invoke($null,@('Test window','notepad','Test'))){throw 'Scanner focus filter failed'}
+Write-Host 'Confirmed and uncertain scan results, sticker display and focus checks OK.'
 $relative=$client.GetType("ScannerModule").GetMethod("SheetPath")
 foreach($folder in 'C:\Test\Root','\\sklad\exchange\Root\'){
    $full=$folder.TrimEnd('\')+'\Print\one.xlsx'

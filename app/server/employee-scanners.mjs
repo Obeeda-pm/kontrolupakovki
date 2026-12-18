@@ -45,6 +45,7 @@ export async function scannerFetch(request,env,ctx,packing) {
       const admin=await manager(request,env,ctx,packing);
       if(!admin) return fail('Нет полномочия управления сканерами. Обратитесь к руководителю.',403);
       if(body.action==='list') {
+        await rollDay(db);
         const users=(await db.prepare("SELECT id,full_name AS fullName,department,EXISTS(SELECT 1 FROM scanner_cards c WHERE c.user_id=users.id) AS hasCard,(SELECT c.issued_at FROM scanner_cards c WHERE c.user_id=users.id) AS cardIssuedAt FROM users WHERE role='employee' AND active=1 ORDER BY full_name").all()).results;
         const stations=(await db.prepare('SELECT id,name,active,created_at AS createdAt FROM scanner_stations ORDER BY id').all()).results;
         const bindings=(await db.prepare("SELECT b.station_id AS stationId,b.device_key AS deviceKey,b.work_date AS workDate,b.user_id AS userId,b.bound_at AS boundAt,u.full_name AS fullName,u.department,s.name AS stationName,(SELECT COUNT(*) FROM scans sc JOIN shifts sh ON sh.id=sc.shift_id WHERE sc.actor_user_id=b.user_id AND sh.work_date=b.work_date AND sc.status IN ('packed','packed_debt')) AS packedToday,(SELECT MAX(sc.created_at) FROM scans sc JOIN shifts sh ON sh.id=sc.shift_id WHERE sc.actor_user_id=b.user_id AND sh.work_date=b.work_date AND sc.status IN ('packed','packed_debt')) AS lastScanAt FROM scanner_bindings b JOIN users u ON u.id=b.user_id JOIN scanner_stations s ON s.id=b.station_id WHERE s.active=1 AND s.server_epoch=? AND b.run_id=s.run_id AND b.work_date=? ORDER BY s.name,b.device_key").bind(serverEpoch(),workDay()).all()).results;
@@ -112,11 +113,14 @@ export async function scannerFetch(request,env,ctx,packing) {
     const claimed=await db.prepare('INSERT OR IGNORE INTO scanner_events (station_id,event_id,created_at) VALUES (?,?,?)').bind(st.id,body.eventId,now()).run();
     if(!claimed.meta.changes) {
       const previous=await db.prepare('SELECT result_json FROM scanner_events WHERE station_id=? AND event_id=?').bind(st.id,body.eventId).first();
-      if(!previous?.result_json){
+      const cached=previous?.result_json?JSON.parse(previous.result_json):null;
+      // The manager can undo an accepted scan or resolve a review between
+      // retries. Return the same journal entry as /receipt, never a new credit.
+      if(!cached||cached.scanId){
         const saved=await scanResult(db,operation);
-        if(saved)return json(saved);
+        if(saved)return json({...cached,...saved});
       }
-      return previous?.result_json?new Response(previous.result_json,{headers:{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store'}}):fail('Результат предыдущего запроса не подтверждён. Проверьте журнал упаковки перед повторным сканированием.',409);
+      return cached?json(cached):fail('Результат предыдущего запроса не подтверждён. Проверьте журнал упаковки перед повторным сканированием.',409);
     }
     const finish=async value=>{await db.prepare('UPDATE scanner_events SET result_json=? WHERE station_id=? AND event_id=?').bind(JSON.stringify(value),st.id,body.eventId).run();return json(value);};
     if(code==='PK1:RESET') {
@@ -126,23 +130,35 @@ export async function scannerFetch(request,env,ctx,packing) {
     if(/^PK1:/i.test(code)) {
       await db.prepare('DELETE FROM scanner_bindings WHERE station_id=? AND device_key=?').bind(st.id,body.deviceKey).run();
       if(!/^PK1:[A-F0-9]{32}$/i.test(code))return finish({error:'Личный QR повреждён. Предыдущая привязка снята.'});
-      const user=await db.prepare("SELECT u.* FROM scanner_cards c JOIN users u ON u.id=c.user_id WHERE c.token_hash=? AND u.active=1 AND u.role='employee'").bind(await hash(code.slice(4).toUpperCase())).first();
+      const cardHash=await hash(code.slice(4).toUpperCase());
+      const user=await db.prepare("SELECT u.* FROM scanner_cards c JOIN users u ON u.id=c.user_id WHERE c.token_hash=? AND u.active=1 AND u.role='employee'").bind(cardHash).first();
       if(!user)return finish({error:'QR недействителен или сотрудник отключён. Сканер не назначен.'});
+      if(!readPermissions(user.role,user.permissions_json).includes('scan'))return finish({status:'unbound',error:'Нет полномочия на сканирование.'});
       await rollDay(db);
       const active=await db.prepare("SELECT id FROM shifts WHERE status='open' AND correction=0 ORDER BY id DESC LIMIT 1").first();
       if(!active)return finish({status:'unbound',error:'Дождитесь открытия смены на ШК, затем считайте личный QR.'});
-      await db.prepare('INSERT INTO scanner_bindings (station_id,device_key,run_id,work_date,user_id,bound_at) VALUES (?,?,?,?,?,?) ON CONFLICT(station_id,device_key) DO UPDATE SET run_id=excluded.run_id,work_date=excluded.work_date,user_id=excluded.user_id,bound_at=excluded.bound_at')
-        .bind(st.id,body.deviceKey,body.runId,workDay(),user.id,now()).run();
+      // Recheck the shift, station and exact card together at write time.
+      const assigned=await db.prepare(`INSERT INTO scanner_bindings (station_id,device_key,run_id,work_date,user_id,bound_at)
+        SELECT st.id,?,st.run_id,?,u.id,? FROM scanner_stations st, scanner_cards c JOIN users u ON u.id=c.user_id
+        WHERE st.id=? AND st.active=1 AND st.run_id=? AND st.server_epoch=? AND c.token_hash=? AND u.id=?
+          AND u.active=1 AND u.role='employee' AND (u.permissions_json IS NULL OR EXISTS(
+            SELECT 1 FROM json_each(u.permissions_json) WHERE value='scan'))
+          AND EXISTS(SELECT 1 FROM shifts WHERE id=? AND status='open' AND correction=0
+            AND auto_close_at>strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+        ON CONFLICT(station_id,device_key) DO UPDATE SET run_id=excluded.run_id,work_date=excluded.work_date,
+          user_id=excluded.user_id,bound_at=excluded.bound_at`)
+        .bind(body.deviceKey,workDay(),now(),st.id,body.runId,serverEpoch(),cardHash,user.id,active.id).run();
+      if(!assigned.meta.changes)return finish({status:'unbound',error:'Назначение или смена изменились. Снова считайте личный QR.'});
       return finish({ok:true,status:'bound',employee:accountView(user),shiftId:active.id,note:'Сканер назначен. Можно сканировать товары.'});
     }
     const user=await db.prepare("SELECT u.* FROM scanner_bindings b JOIN users u ON u.id=b.user_id JOIN scanner_cards c ON c.user_id=u.id WHERE b.station_id=? AND b.device_key=? AND b.run_id=? AND b.work_date=? AND u.active=1 AND u.role='employee'")
       .bind(st.id,body.deviceKey,body.runId,workDay()).first();
     if(!user)return finish({error:'Сначала отсканируйте личный QR сотрудника.',status:'unbound'});
     if(/[\x00-\x1f\x7f]/.test(code))return finish({error:'В коде управляющие символы. Товар не засчитан.',employee:accountView(user)});
-    if(!readPermissions(user.role,user.permissions_json).includes('scan'))return finish({error:'Нет полномочия на сканирование'});
+    if(!readPermissions(user.role,user.permissions_json).includes('scan'))return finish({status:'unbound',error:'Нет полномочия на сканирование'});
     await rollDay(db);
     const shift=await db.prepare("SELECT id,correction FROM shifts WHERE status='open' ORDER BY id DESC LIMIT 1").first();
-    if(!shift||shift.correction)return finish({error:'Нет рабочей смены. Обратитесь к руководителю.'});
+    if(!shift||shift.correction)return finish({status:'unbound',error:'Нет рабочей смены. Обратитесь к руководителю.'});
     // Hints from the device may only reject an operation, never select another employee or shift.
     if((body.expectedUser && Number(body.expectedUser)!==user.id)||(body.expectedShift && Number(body.expectedShift)!==shift.id))
       return finish({error:'Сотрудник или смена изменились. Снова считайте личный QR.',status:'unbound'});

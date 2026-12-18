@@ -15,7 +15,9 @@ const db=new DatabaseSync(dbFile);
 try {
   db.exec('PRAGMA journal_mode=WAL; PRAGMA wal_autocheckpoint=0; CREATE TABLE d1_migrations(id INTEGER PRIMARY KEY,name TEXT)');
   const files=(await readdir(migrations)).filter(f=>f.endsWith('.sql')).sort();
-  for(const name of files.slice(0,-1)){
+  const previous=files.indexOf('0019_shift_preparation.sql');
+  assert.ok(previous>0);
+  for(const name of files.slice(0,previous)){
     db.exec(await readFile(join(migrations,name),'utf8'));
     db.prepare('INSERT INTO d1_migrations(name) VALUES (?)').run(name);
   }
@@ -28,16 +30,18 @@ try {
   const name=(await readdir(mirror)).find(n=>n.startsWith('before-update-'));
   const prior=await verify(join(mirror,name));
   assert.equal(prior.summary.counts.shifts,1);
-  assert.equal(prior.summary.migrations.length,files.length-1);
+  assert.equal(prior.summary.migrations.length,previous);
   console.log('OK Проверенная копия перед обновлением включает записи из WAL открытой базы.');
 
-  db.exec(await readFile(join(migrations,files.at(-1)),'utf8'));
+  for(const name of files.slice(previous)){
+    db.exec(await readFile(join(migrations,name),'utf8'));
+    db.prepare('INSERT INTO d1_migrations(name) VALUES (?)').run(name);
+  }
   assert.equal(db.prepare("SELECT auto_close_at FROM shifts WHERE status='open'").get().auto_close_at,'2026-12-15T20:59:00.000Z');
   const permissions=db.prepare('SELECT permissions_json FROM users WHERE email=?');
   assert.ok(JSON.parse(permissions.get('default@invalid').permissions_json).includes('start_shift'));
   assert.deepEqual(JSON.parse(permissions.get('custom@invalid').permissions_json),['import']);
   console.log('OK Для текущей смены задано закрытие в 23:59 МСК. Особые права ШК сохранены.');
-  db.prepare('INSERT INTO d1_migrations(name) VALUES (?)').run(files.at(-1));
   await beforeUpdate(data);
   assert.equal((await readdir(mirror)).length,1);
   const folder=await snapshot(data,'auto');
@@ -55,6 +59,27 @@ try {
   await assert.rejects(restore(secondary,join(work,'bad')),/контрольная сумма/);
   await verify(folder);
   console.log('OK Повреждённая копия отклонена, основная читается.');
+  // Keep the 24 recent copies plus one from an earlier date even when the
+  // optional mirror is inaccessible. A regular file simulates a bad path.
+  const destination=join(work,'offline');
+  await writeFile(destination,'offline');
+  await writeFile(join(data,'backup-destination.txt'),destination);
+  const local=join(data,'backups');
+  const infoLocal=await verify(folder);
+  for(let n=0;n<26;n++){
+    const name='auto-2025-01-02T00-00-'+String(n).padStart(2,'0')+'.000Z-00000001';
+    const dir=join(local,name);
+    await mkdir(dir);
+    await writeFile(join(dir,'manifest.json'),JSON.stringify({...infoLocal,folder:name}));
+    await writeFile(join(dir,'kontur.sqlite'),await readFile(join(folder,'kontur.sqlite')));
+  }
+  await assert.rejects(snapshot(data,'auto'),/EEXIST|ENOTDIR/);
+  const failed=JSON.parse(await readFile(join(data,'backup-status.json'),'utf8'));
+  assert.ok(failed.error);
+  await verify(failed.local);
+  assert.equal((await readdir(local)).filter(n=>n.startsWith('auto-')).length,25);
+  assert.ok((await readdir(local)).some(n=>n.startsWith('before-update-')));
+  console.log('OK При отключённой второй папке локальная копия проверена, ротация работает, ошибка видна.');
 } finally {
   db.close();
   const dir=await realpath(work);

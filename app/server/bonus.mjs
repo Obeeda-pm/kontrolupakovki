@@ -1,3 +1,4 @@
+import {rollDay} from './ledger.mjs';
 // Packer bonus rate: one rate in rubles per counted item (shift items + closed debts).
 // The router restricts both methods to managers. Closed shifts have a frozen rate in cents.
 const json = (value, status = 200) => Response.json(value, {status, headers:{'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}});
@@ -20,9 +21,14 @@ export async function bonusFetch(request, env, ctx, packing) {
     const auth = await packing.fetch(new Request(new URL('/api/auth', request.url), {headers:{cookie:request.headers.get('cookie') || ''}}), env, ctx);
     let account = null; try { account = (await auth.json()).account; } catch {}
     if (!account || account.role !== 'manager') return json({error:'Ставку премии меняет только руководитель'}, 403);
-    const rate = Number(String(body?.rate ?? '').replace(',', '.'));
-    if (!Number.isFinite(rate) || rate < 0 || rate > 100000) return json({error:'Укажите ставку от 0 до 100 000 ₽'}, 400);
-    const value = String(Math.round(rate * 100) / 100), now = new Date().toISOString();
+    const rawRate = body?.rate;
+    const text = ['string','number'].includes(typeof rawRate) ? String(rawRate).trim().replace(',', '.') : '';
+    if (!/^(?:\d+(?:\.\d{0,2})?|\.\d{1,2})$/.test(text) || Number(text)>100000)
+      return json({error:'Укажите ставку от 0 до 100 000 ₽ с точностью до копейки. Для обнуления введите 0.'},400);
+    // Freeze the previous shift at its own rate even if this is the first
+    // request after the server wakes up.
+    await rollDay(db);
+    const value = String(Number(text)), now = new Date().toISOString();
     await db.prepare('INSERT INTO app_settings (key, value, updated_at, updated_by) VALUES (?, ?, ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at, updated_by = excluded.updated_by').bind(KEY, value, now, account.id).run();
     return json({ok:true, rate:Number(value), updatedAt:now});
   } catch (error) {

@@ -37,7 +37,10 @@ import {wbSearch,scanParts} from './wb-links-11113.js';
   }
   function loadPeople() {
     if (!stats) return;
-    var key = stats.from + '|' + stats.to + '|' + stats.employees.length + '|' + stats.employees.reduce(function (s, e) { return s + Number(e.attempts || 0); }, 0);
+    // Undo changes active days and the first/last timestamp without changing attempts.
+    var key = JSON.stringify([stats.from,stats.to,stats.employees.map(function (e) {
+      return [e.id,e.name,e.department,e.packed,e.debt,e.active_days,e.first_scan,e.last_scan];
+    })]);
     if (people.key === key && (people.data || people.loading)) return;
     people = {key: key, data: null, loading: true};
     origFetch('/api/kontur-people?from=' + encodeURIComponent(stats.from) + '&to=' + encodeURIComponent(stats.to), {cache: 'no-store'})
@@ -307,11 +310,15 @@ import {wbSearch,scanParts} from './wb-links-11113.js';
       el('span', {'class': 'kp-rate', text: rate > 0 ? 'Ставка открытой смены: ' + rub(rate) : 'Ставка открытой смены не задана'})
     ]);
     if (role === 'manager') {
-      var input = el('input', {type: 'number', min: '0', max: '100000', step: '0.01', value: String(rate || ''), placeholder: '0', 'aria-label': 'Ставка премии за товар, рублей'});
+      var input = el('input', {type: 'number', min: '0', max: '100000', step: '0.01', required: '', value: String(rate), placeholder: '0', 'aria-label': 'Ставка премии за товар, рублей'});
       var btn = el('button', {type: 'button', text: saving ? 'Сохраняю…' : 'Сохранить'});
       if (saving) btn.disabled = true;
-      btn.addEventListener('click', function () { save(input.value); });
-      input.addEventListener('keydown', function (e) { if (e.key === 'Enter') { input.blur(); save(input.value); } });
+      function submitRate() {
+        if (saving || !input.reportValidity()) return;
+        input.blur(); save(input.value);
+      }
+      btn.addEventListener('click', submitRate);
+      input.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); submitRate(); } });
       tools.appendChild(el('label', {'class': 'kp-edit'}, ['Ставка, ₽ за товар:', input, btn, message ? el('em', {text: message}) : null]));
     }
     box.appendChild(tools);
@@ -419,11 +426,11 @@ import {wbSearch,scanParts} from './wb-links-11113.js';
   }
 
   /* v82: склонения, полоски прогресса в плитках отделов, готовые поставки — в конец списка */
-  var FORMS = {}; [['позиция', 'позиции', 'позиций'], ['поставка', 'поставки', 'поставок'], ['товар', 'товара', 'товаров']].forEach(function (f) { f.forEach(function (w) { FORMS[w] = f; }); });
-  var WORDS = 'позиция|позиции|позиций|поставка|поставки|поставок|товар|товара|товаров';
+  var FORMS = {}; [['позиция', 'позиции', 'позиций'], ['поставка', 'поставки', 'поставок'], ['товар', 'товара', 'товаров'], ['файл', 'файла', 'файлов']].forEach(function (f) { f.forEach(function (w) { FORMS[w] = f; }); });
+  var WORDS = Object.keys(FORMS).join('|');
   var SAME_RE = new RegExp('(\\d[\\d\\u00a0\\u202f ]*)\\s(' + WORDS + ')(?=[\\s·.,;:)]|$)', 'g');
   var LEAD_RE = new RegExp('^(\\s+)(' + WORDS + ')(?=[\\s·.,;:)]|$)');
-  var STEM_RE = /позиц|постав|товар/;
+  var STEM_RE = /позиц|постав|товар|файл/;
   function pluralForm(n, forms) { var a = Math.abs(n) % 100, b = a % 10; return a > 10 && a < 20 ? forms[2] : b > 1 && b < 5 ? forms[1] : b === 1 ? forms[0] : forms[2]; }
   function toNum(s) { return Number(String(s).replace(/[^\d]/g, '')); }
   function fixPlurals() {

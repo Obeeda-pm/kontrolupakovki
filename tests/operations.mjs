@@ -136,7 +136,7 @@ const ok=text=>console.log('OK',text);
 const note=text=>console.log('ФАКТ',text);
 // Из клиентского пакета берём библиотеку чтения таблиц и парсеры v100.
 // Для PDF проверяется распознавание уже извлечённых текстовых блоков с координатами.
-const client=read('client/_next/static/chunks/v11113-page-center64-80aca3e0.js');
+const client=read('client/_next/static/chunks/v11114-page-center64-80aca3e0.js');
 const part=(start,end)=>{
   const i=client.indexOf(start),j=client.indexOf(end,i);
   assert.ok(i>=0&&j>i,'Не найдена часть сборки '+start);
@@ -303,15 +303,20 @@ assert.equal((await event(card.code)).status,'bound');
 const eid=randomUUID(),one=await event('10000001',eid);
 assert.equal(one.status,'packed');
 assert.equal((await event('10000001',eid)).scanId,one.scanId);
-const duplicate=await event('10000001');
+const duplicateId=randomUUID(),duplicate=await event('10000001',duplicateId);
 assert.equal(duplicate.status,'review');
 assert.equal((await event('101001')).status,'review');
 await pack('resolve',{shiftId:first,scanId:duplicate.scanId});
+assert.equal((await event('10000001',duplicateId)).status,'resolved');
 assert.equal((await state()).items[0].packed,1);
 assert.equal((await stats()).employees[0].department,'Акрил');
 assert.equal((await api('packing?section=defect_check&sticker=10000001',undefined,boss)).rows[0].actor_name,'Тест Сборщик');
+assert.equal((await api('packing?section=defect_check&sticker=1000%200001',undefined,boss)).rows[0].id,one.scanId);
 ok('Привязка QR, повтор события, дубль стикера, артикул вместо стикера, проверка, поиск и отдел товара.');
 await api('bonus-rate',{rate:2.5},boss);
+for(const rate of [undefined,null,'','  ','2,123',[],true,'1e4',-1,100000.01]){
+  await api('bonus-rate',{rate},boss,400);
+}
 assert.equal((await api('bonus-rate',undefined,boss)).rate,2.5);
 assert.equal((await stats()).employees[0].name,'Тест Сборщик');
 await api('bonus-rate',undefined,{},403);
@@ -334,16 +339,24 @@ await start(second);
 assert.equal((await event(card.code)).shiftId,second);
 assert.equal(memory.unassigned,0);
 assert.ok((await state()).items.every(x=>x.department==='Акрил'));
-const debt=await event('10000002');
+const debtId=randomUUID(),debt=await event('10000002',debtId);
 assert.equal(debt.status,'packed_debt');
 assert.equal((await api('kontur-board')).totals.packed,0);
 await pack('undo',{shiftId:second,scanId:debt.scanId});
+assert.equal((await api('scanners/receipt',{runId,eventId:debtId},headers)).status,'undone');
+assert.equal((await event('10000002',debtId)).status,'undone');
+ok('Повтор запроса после отмены показывает статус из журнала и не засчитывает товар заново.');
 assert.equal((await state()).debtCount,2);
 ok('Память артикула и имени файла, долг вне плана, отмена с возвратом долга.');
 await pack('close',{shiftId:second});
 const third=await prepare();
 await loadItems(third,'План.xlsx',[item('10000002'),item('10000006'),item('10000007')]);
 await start(third);
+assert.equal((await manage('list')).bindings.length,0);
+assert.equal((await event('10000002')).status,'unbound');
+assert.equal((await state()).scans.length,0);
+assert.equal((await event(card.code)).shiftId,third);
+ok('Даже в тот же день сканер не переносит назначение между сменами.');
 const before=(await state()).debtCount;
 const repeated=await event('10000003');
 const after=(await state()).debtCount;
@@ -401,6 +414,7 @@ ok('Переоткрытая вчерашняя смена не закрывае
 const active=await prepare();
 await loadItems(active,'Большой.xlsx',Array.from({length:5000},(_,i)=>item(String(70000000+i),'ART-'+i)));
 await start(active);
+assert.equal((await event(card.code)).shiftId,active);
 fullResponses=[];
 const result=await event('70000001');
 assert.equal(result.status,'packed');
@@ -412,8 +426,7 @@ await pack('close',{shiftId:active});
 const parallel=await prepare();
 await loadItems(parallel,'Параллельная работа.xlsx',[item('90000001'),item('90000002','x',2)]);
 await start(parallel);
-const double=[()=>scan(parallel,'90000001'),()=>scan(parallel,'90000001')];
-await double[0]();await double[1]();
+await Promise.all([scan(parallel,'90000001'),scan(parallel,'90000001')]);
 const pair=(await state()).scans.map(x=>x.status).sort();
 assert.equal(pair.join(','),'packed,review');
 ok('При двух запросах на последнюю единицу через один стикер засчитывается только один.');
@@ -471,6 +484,60 @@ await pack('import',{shiftId:treeId,filename:'Новый.csv',department:'Неи
 await pack('import',{shiftId:treeId,filename:'Дубль.csv',department:'УФ печать',items:[item('88770000')]},400);
 await pack('close',{shiftId:treeId});
 ok('Восемь цехов из одной папки, одинаковые имена и артикулы, догрузка, повтор и сканы. Память назначений не изменена.');
+{
+  const shiftId=await prepare(),supply='WB-GI-100',fromDepartment='УФ печать';
+  const currentPlan=async()=>api('packing',undefined,boss);
+  const sheet=(filename,department,code)=>pack('import',{shiftId,filename,department,items:[item(code,filename)]});
+  await sheet('УФ.xlsx',fromDepartment,'000 001');
+  await sheet('ДТФ.xlsx','ДТФ печать','000002');
+  await loadItems(shiftId,'Повтор.xlsx',[item('000001')],400);
+  await loadItems(shiftId,'Усечение.xlsx',[item('9'.repeat(101))],400);
+  await pack('save_item',{shiftId,...item('00 0001'),department:'Акрил'},400);
+  await pack('save_item',{shiftId,...item('00 0003'),department:'Акрил'});
+  const manual=(await currentPlan()).items.find(i=>i.shipment==='000003');
+  assert.ok(manual);
+  await pack('delete_item',{shiftId,itemId:manual.id});
+  assert.equal((await currentPlan()).imports.length,2);
+  const entry=(await currentPlan()).items.find(i=>i.shipment==='000001');
+  await pack('delete_item',{shiftId,itemId:entry.id});
+  assert.deepEqual((await currentPlan()).imports.map(i=>i.filename),['ДТФ.xlsx']);
+  db.prepare('INSERT INTO imports(shift_id,filename,rows,created_at) VALUES(?,?,0,CURRENT_TIMESTAMP)').run(shiftId,'УФ.xlsx');
+  assert.equal((await currentPlan()).imports.length,1);
+  await sheet('УФ.xlsx',fromDepartment,'000 001');
+  await pack('move_supply',{shiftId,supply,department:'Акрил'},409);
+  await pack('delete_supply',{shiftId,supply},409);
+  await pack('move_supply',{shiftId,supply,fromDepartment,department:'Акрил'});
+  assert.deepEqual((await currentPlan()).items.map(i=>i.department).sort(),['Акрил','ДТФ печать']);
+  assert.equal(db.prepare("SELECT department FROM sku_departments WHERE sku='ДТФ.xlsx'").get(),undefined);
+  await start(shiftId);
+  assert.equal((await scan(shiftId,'000 002')).status,'packed');
+  await pack('delete_supply',{shiftId,supply,fromDepartment:'Акрил'});
+  assert.deepEqual((await state()).items.map(i=>[i.shipment,i.packed]),[['000002',1]]);
+  assert.deepEqual((await state()).imports.map(i=>i.filename),['ДТФ.xlsx']);
+  ok('Одинаковые номера поставок в разных цехах. Перенос и удаление затрагивают только выбранный отдел.');
+  ok('Составные стикеры, удаление последней строки и повторная загрузка листа, включая старые пустые записи.');
+  const qr=await manage('card',{userId});
+  await interleave('SELECT id FROM shifts WHERE status=\'open\' AND correction=0',
+    async()=>assert.equal((await event(qr.code)).status,'unbound'),()=>manage('revoke_card',{userId}));
+  const newQR=await manage('card',{userId});
+  assert.equal((await event(newQR.code)).status,'bound');
+  db.prepare("UPDATE users SET permissions_json='[]' WHERE id=?").run(userId);
+  assert.equal((await manage('list')).bindings.length,0);
+  assert.equal((await event(newQR.code)).status,'unbound');
+  db.prepare("UPDATE users SET permissions_json=NULL WHERE id=?").run(userId);
+  await interleave("SELECT id FROM shifts WHERE status='open' AND correction=0",
+    async()=>assert.equal((await event(newQR.code)).status,'unbound'),()=>pack('close',{shiftId}));
+  assert.equal((await manage('list')).bindings.length,0);
+  ok('Отзыв QR и завершение смены во время привязки, снятие полномочий сканера.');
+  const overdue=await prepare();
+  await loadItems(overdue,'Ставка.xlsx',[item('87654321')]);
+  await start(overdue);
+  db.prepare("UPDATE shifts SET auto_close_at=? WHERE id=?").run(closingTime(yesterday),overdue);
+  assert.equal((await api('bonus-rate',{rate:'3,15'},boss)).rate,3.15);
+  assert.equal((await current()).bonus_cents,500);
+  assert.equal((await api('bonus-rate',{rate:0},boss)).rate,0);
+  ok('Пустая ставка отклоняется. Первая смена после простоя сохраняет прежнюю ставку. Явный ноль разрешён.');
+}
 // Optional read-only check of a real folder. Nothing from it is written to disk.
 if(process.env.KONTUR_TEST_SHEETS){
   const folder=process.env.KONTUR_TEST_SHEETS;

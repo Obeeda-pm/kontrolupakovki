@@ -48,12 +48,22 @@ public partial class ScannerModule {
             response=Send("/api/scanners/event",request);
         }
         if(p!=null){
-            string state=Value(response,"status");
-            if(state!="packed" && state!="packed_debt" && state!="review")
+            if(!ConfirmedProduct(response,p.code))
                 throw new Exception(Value(response,"error")+" Проверьте незавершённый скан.");
             File.Delete(PendingPath(job.eventId));
         }
         return response;
+    }
+    // An explicit rejection affects just this scanner. A missing or ambiguous
+    // result must leave the encrypted product on disk for reconciliation.
+    static bool ConfirmedProduct(Dictionary<string,object> response,string code){
+        string state=Value(response,"status");
+        if(state=="unbound" && Value(response,"error").Length>0)
+            response["error"]="Не зачтено: "+code+". "+Value(response,"error");
+        else if(state=="undone" || state=="resolved")
+            response["error"]="Не зачтено: "+code+". "+Value(response,"note");
+        else return state=="packed" || state=="packed_debt" || state=="review";
+        return true;
     }
     void ShowPending(){
         reconciliation.Clear();

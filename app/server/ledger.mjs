@@ -104,7 +104,13 @@ export async function undoScan(db,shiftId,scanId,actor){
 }
 export async function insertSheet(db,shiftId,filename,items,remember){
   const now=new Date().toISOString();
-  const statements=[db.prepare('INSERT INTO imports(shift_id,filename,rows,created_at) VALUES (?,?,?,?)').bind(shiftId,filename,items.length,now)];
+  // Releases through 11113 could leave a zero-row import after delete_item.
+  // Reclaim its name only if there are no linked items, in the same transaction.
+  const statements=[
+    db.prepare(`DELETE FROM imports WHERE shift_id=? AND filename=? AND rows=0
+      AND NOT EXISTS(SELECT 1 FROM items WHERE import_id=imports.id)`).bind(shiftId,filename),
+    db.prepare('INSERT INTO imports(shift_id,filename,rows,created_at) VALUES (?,?,?,?)').bind(shiftId,filename,items.length,now)
+  ];
   // The D1 batch is one transaction even for a sheet with 5000 rows.
   for(let n=0;n<items.length;n+=100){
     statements.push(db.prepare(`INSERT INTO items(shift_id,import_id,supply,department,shipment,sku,barcode,name,expected,packed)

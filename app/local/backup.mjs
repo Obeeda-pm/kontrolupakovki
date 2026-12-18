@@ -115,6 +115,8 @@ export async function snapshot(data=dataDir,kind='manual'){
     record.local=folder;record.checkedAt=new Date().toISOString();
     if(kind==='auto')record.lastAuto=record.checkedAt;
     console.log('Копия базы проверена:',folder);
+    // A disconnected mirror must not cause unbounded growth of local backups.
+    if(kind==='auto')await prune(join(data,'backups'));
     // Optional second copy, configured explicitly by the owner on the server computer.
     const extra=join(data,'backup-destination.txt');
     const target=existsSync(extra)?(await readFile(extra,'utf8')).replace(/^\uFEFF/,'').trim():'';
@@ -131,7 +133,6 @@ export async function snapshot(data=dataDir,kind='manual'){
       record.mirror=dest;record.mirroredAt=new Date().toISOString();
       if(kind==='auto')await prune(target);
     }
-    if(kind==='auto')await prune(join(data,'backups'));
     await saveJSON(status,record);
     return folder;
   }catch(e){

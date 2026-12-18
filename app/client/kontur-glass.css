@@ -398,3 +398,5 @@ html.kg .shift-team select{color-scheme:dark;background:#223147;color:#eef3f8;bo
 
 html.kg body .import-dialog [data-slot="dialog-footer"] button[data-variant="outline"]{background:#30445b!important;color:#f5f8ff!important;border-color:#58708c!important}
 html.kg body .import-dialog [data-slot="dialog-footer"] button[data-variant="outline"]:hover{background:#405b79!important}
+html.kg body :is(.data-panel .panel-title,.table-more,.review-panel .side-title) button[data-variant="outline"]{background:#30445b!important;color:#f5f8ff!important;border-color:#58708c!important}
+html.kg body :is(.data-panel .panel-title,.table-more,.review-panel .side-title) button[data-variant="outline"]:hover{background:#405b79!important}

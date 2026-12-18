@@ -106,6 +106,7 @@ export function shiftControls(React, {Dialog,Trigger,Content,Header,Title,Descri
           if(!response.ok||stopped)return;
           const {revision,active,preparing}=await response.json();
           const changed=(current?.status==='open'?current.id:null)!==active ||
+            (active && previous!==revision) ||
             (!active && ((current?.status==='draft')!==preparing ||
             (preparing && previous!==revision)));
           if(changed&&!stopped&&!await refresh())return;
